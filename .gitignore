@@ -13,3 +13,4 @@ agent.db
 src/*.egg-info/
 .venv/
 data/
+*.tsbuildinfo
