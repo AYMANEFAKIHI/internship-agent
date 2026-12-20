@@ -5,7 +5,7 @@ from pathlib import Path
 
 class GmailSMTP:
     def __init__(self, address: str, app_password: str):
-        self.address, self.pw = address, app_password
+        self.address, self.pw = address, app_password.replace(" ", "")  # Google shows it in 4 groups
 
     def send(self, to: str, subject: str, body: str, attachments: list[str]) -> None:
         m = EmailMessage()

@@ -84,5 +84,15 @@ def report() -> None:
                f"llm_calls_today={st.count_today('llm_call')} cost_usd=0.00 (free tiers)")
 
 
+@app.command()
+def test_mail() -> None:
+    """Send one test email to your own address (never to third parties)."""
+    from agent.providers.smtp import GmailSMTP
+    s = get_settings()
+    GmailSMTP(s.gmail_address, s.gmail_app_password).send(
+        s.gmail_address, "internship-agent : test d'envoi", "Test SMTP reussi. Aucun employeur n'a ete contacte.", [])
+    typer.echo(f"test email sent to {s.gmail_address}")
+
+
 if __name__ == "__main__":
     app()
