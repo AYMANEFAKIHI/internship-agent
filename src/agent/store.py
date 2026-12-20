@@ -31,6 +31,7 @@ MIGRATIONS = [
       ("applications", "company_key", "VARCHAR")],
      ["CREATE INDEX IF NOT EXISTS ix_events_key_event ON events (dedup_key, event, ts)",
       "CREATE INDEX IF NOT EXISTS ix_apps_status ON applications (status)"]),
+    (3, "emails table (recruitment intelligence)", [], []),  # table itself is declared in agent.recruitment
 ]
 EXTRA_COLS = ("eligibility", "score_detail", "pfa_class", "conversation_status", "followup_at", "doc_check", "company_key")
 
@@ -59,6 +60,7 @@ class Store:
 
     def migrate(self) -> list[int]:
         """Apply pending migrations once, in order. Safe to run repeatedly."""
+        import agent.recruitment  # noqa: F401  (registers the emails table on md)
         md.create_all(self.engine)
         done: list[int] = []
         with self.engine.begin() as c:

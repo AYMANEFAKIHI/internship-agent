@@ -29,6 +29,12 @@ jobs:
       - run: agent health-check
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: agent mail-sync
+        continue-on-error: true  # read-only Gmail analysis must never hide the discovery result
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       - run: agent digest
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

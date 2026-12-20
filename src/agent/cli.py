@@ -244,6 +244,33 @@ def send() -> None:
 
 
 @app.command()
+def mail_sync(days: int = 30) -> None:
+    """Read Gmail (read-only), classify recruiter replies, match them to applications, schedule follow-ups.
+    Never sends anything."""
+    from agent import recruitment
+    s = get_settings()
+    if not (s.gmail_address and s.gmail_app_password):
+        typer.echo("Gmail credentials missing", err=True)
+        raise typer.Exit(1)
+    st = _store(s)
+    msgs = recruitment.fetch_recent(s.gmail_address, s.gmail_app_password, days)
+    typer.echo(f"mail-sync: {recruitment.sync(st, msgs)}")
+    due = recruitment.schedule_followups(st)
+    for d in due:
+        typer.echo(f"follow-up due (draft it, YOU send it): {d['company']} stage {d['stage']} since {d['due']:%Y-%m-%d}")
+
+
+@app.command()
+def followup_done(key: str) -> None:
+    """Record that YOU sent a follow-up for this application (so none is scheduled twice)."""
+    st = _store(get_settings())
+    if not st.get(key):
+        raise typer.Exit("unknown key")
+    st.log(key, "followup_done", "manual")
+    typer.echo("recorded")
+
+
+@app.command()
 def report() -> None:
     """Daily summary: pending approvals, sent today, LLM calls (all free tiers = 0 USD)."""
     s = get_settings()
