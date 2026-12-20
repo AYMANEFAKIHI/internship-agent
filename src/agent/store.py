@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text, create_engine, func, select
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text, create_engine, func, inspect, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from agent.models import AppStatus, Application, Job, Score
 
@@ -13,6 +13,26 @@ apps = Table("applications", md,
 
 events = Table("events", md, Column("id", Integer, primary_key=True, autoincrement=True),
     Column("ts", DateTime(timezone=True)), Column("dedup_key", String), Column("event", String), Column("detail", Text))
+
+runs = Table("runs", md, Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("started", DateTime(timezone=True)), Column("finished", DateTime(timezone=True)),
+    Column("status", String), Column("stats", Text), Column("error", Text))
+
+schema_version = Table("schema_version", md, Column("version", Integer, primary_key=True),
+    Column("applied", DateTime(timezone=True)))
+
+# Explicit, ordered, idempotent migrations. Each entry: (version, description, [(table, column, sql_type)], [sql]).
+MIGRATIONS = [
+    (1, "base tables", [], []),
+    (2, "evaluation columns + indexes",
+     [("applications", "eligibility", "TEXT"), ("applications", "score_detail", "TEXT"),
+      ("applications", "pfa_class", "VARCHAR"), ("applications", "conversation_status", "VARCHAR"),
+      ("applications", "followup_at", "TIMESTAMP"), ("applications", "doc_check", "TEXT"),
+      ("applications", "company_key", "VARCHAR")],
+     ["CREATE INDEX IF NOT EXISTS ix_events_key_event ON events (dedup_key, event, ts)",
+      "CREATE INDEX IF NOT EXISTS ix_apps_status ON applications (status)"]),
+]
+EXTRA_COLS = ("eligibility", "score_detail", "pfa_class", "conversation_status", "followup_at", "doc_check", "company_key")
 
 
 def normalize_url(url: str) -> str:
@@ -35,7 +55,54 @@ class Store:
         if "<PASSWORD>" in url:
             raise SystemExit("DATABASE_URL still contains <PASSWORD>: edit .env first.")
         self.engine = create_engine(normalize_url(url))
+        self.migrate()
+
+    def migrate(self) -> list[int]:
+        """Apply pending migrations once, in order. Safe to run repeatedly."""
         md.create_all(self.engine)
+        done: list[int] = []
+        with self.engine.begin() as c:
+            have = {r[0] for r in c.execute(select(schema_version.c.version))}
+        for ver, _desc, cols, stmts in MIGRATIONS:
+            if ver in have:
+                continue
+            with self.engine.begin() as c:
+                for table, col, typ in cols:
+                    existing = {x["name"] for x in inspect(c).get_columns(table)}
+                    if col not in existing:
+                        c.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
+                for st in stmts:
+                    c.execute(text(st))
+                c.execute(schema_version.insert().values(version=ver, applied=datetime.now(UTC)))
+            done.append(ver)
+        return done
+
+    # --- run bookkeeping: a run is only "ok" if it is explicitly finished as ok -------------------
+    def start_run(self) -> int:
+        with self.engine.begin() as c:
+            r = c.execute(runs.insert().values(started=datetime.now(UTC), status="running", stats="{}"))
+            return r.inserted_primary_key[0]
+
+    def finish_run(self, run_id: int, status: str, stats: dict, error: str = "") -> None:
+        import json
+        with self.engine.begin() as c:
+            c.execute(runs.update().where(runs.c.id == run_id).values(
+                finished=datetime.now(UTC), status=status, stats=json.dumps(stats), error=error[:2000]))
+
+    def last_runs(self, n: int = 10) -> list[dict]:
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(select(runs).order_by(runs.c.id.desc()).limit(n)).mappings()]
+
+    def set_fields(self, key: str, **fields) -> None:
+        """Update evaluation columns (eligibility, pfa_class, doc_check, ...) for one application."""
+        bad = set(fields) - set(EXTRA_COLS)
+        if bad:
+            raise ValueError(f"unknown columns: {bad}")
+        if not fields:
+            return
+        with self.engine.begin() as c:
+            c.execute(text("UPDATE applications SET " + ", ".join(f"{k}=:{k}" for k in fields) + " WHERE dedup_key=:key"),
+                      {**fields, "key": key})
 
     def seen_keys(self) -> set[str]:
         with self.engine.connect() as c:

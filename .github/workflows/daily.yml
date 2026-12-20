@@ -2,6 +2,8 @@ name: daily
 on:
   schedule: [{cron: "0 7 * * *"}]
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: daily-agent
   cancel-in-progress: false
@@ -24,6 +26,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      - run: agent health-check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: agent digest
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

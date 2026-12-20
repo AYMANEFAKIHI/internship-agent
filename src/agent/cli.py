@@ -44,14 +44,51 @@ def daily() -> None:
             auto_ok = max(0, s.auto_send_max_per_day - store.count_today("auto_approved"))
         else:
             typer.echo(f"auto-send locked: {handled}/{s.auto_send_after_manual} human-handled applications so far")
-    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich, auto_ok)
-    for a in new:
-        store.save(a)
-        store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")
-        store.log(a.job.dedup_key, a.status.value, a.job.url)
-        if a.auto_approved:
-            store.log(a.job.dedup_key, "auto_approved", f"score={a.score.value}")
-    typer.echo(f"dry_run={s.dry_run} scored={len(new)} pending_approval={sum(a.status == AppStatus.PENDING_APPROVAL for a in new)}")
+    from agent import health
+    stats: dict = {}
+    run_id = store.start_run()
+    try:
+        new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich, auto_ok, stats)
+        for a in new:
+            store.save(a)
+            store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")
+            store.log(a.job.dedup_key, a.status.value, a.job.url)
+            if a.auto_approved:
+                store.log(a.job.dedup_key, "auto_approved", f"score={a.score.value}")
+    except Exception as e:  # noqa: BLE001 - never leave a run marked as running/ok
+        store.finish_run(run_id, health.FAILED, stats, f"{type(e).__name__}: {e}")
+        typer.echo(f"RUN FAILED: {type(e).__name__}", err=True)
+        raise typer.Exit(1)
+    stats.update(health.source_stats(sources))
+    status, reason = health.evaluate(stats)
+    store.finish_run(run_id, status, stats, reason)
+    typer.echo(f"dry_run={s.dry_run} status={status} stats={stats} {reason}")
+    if status == health.FAILED:
+        raise typer.Exit(1)  # the GitHub job turns red
+
+
+@app.command()
+def health_check(max_age_hours: int = 30) -> None:
+    """Exit 1 unless the last run finished OK recently. Wire this to monitoring."""
+    from datetime import UTC, datetime, timedelta
+    runs_ = _store(get_settings()).last_runs(1)
+    if not runs_:
+        typer.echo("no run recorded", err=True); raise typer.Exit(1)
+    r = runs_[0]
+    fin = r["finished"]
+    if fin is not None and fin.tzinfo is None:
+        fin = fin.replace(tzinfo=UTC)
+    if r["status"] != "ok" or fin is None or datetime.now(UTC) - fin > timedelta(hours=max_age_hours):
+        typer.echo(f"UNHEALTHY: last run status={r['status']} finished={fin} {r['error'] or ''}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"healthy: last run {fin:%Y-%m-%d %H:%M} UTC")
+
+
+@app.command()
+def migrate() -> None:
+    """Apply explicit schema migrations."""
+    s = get_settings()
+    typer.echo(f"applied: {_store(s).migrate() or 'nothing (up to date)'}")
 
 
 @app.command()
