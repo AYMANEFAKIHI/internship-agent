@@ -14,7 +14,18 @@ from agent.store import Store
 app = typer.Typer()
 
 
+def guard_mock(s) -> None:
+    """The mock LLM and mock job source may only touch a throwaway database (none, or sqlite).
+    With a real DATABASE_URL (Supabase/Postgres) they would write fake offers and "75" letters into production."""
+    url = (s.database_url or "").strip()
+    if s.llm_provider == "mock" and url and not url.startswith("sqlite"):
+        typer.echo("REFUSED: LLM_PROVIDER=mock with a non-sqlite DATABASE_URL would write mock data into the real database. "
+                   "Set LLM_PROVIDER=gemini (and the keys), or unset DATABASE_URL for a local test.", err=True)
+        raise typer.Exit(2)
+
+
 def build(s):
+    guard_mock(s)
     if s.llm_provider == "mock":
         return [MockJobSource()], MockLLM()
     cfg = json.loads(Path("config/sources.json").read_text())
@@ -34,6 +45,7 @@ def build(s):
 @app.command()
 def daily() -> None:
     s = get_settings()
+    guard_mock(s)  # before the store is even opened
     store = Store(s.database_url or "sqlite:///agent.db")
     sources, llm = build(s)
     profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
@@ -56,8 +68,9 @@ def daily() -> None:
             if a.auto_approved:
                 store.log(a.job.dedup_key, "auto_approved", f"score={a.score.value}")
     except Exception as e:  # noqa: BLE001 - never leave a run marked as running/ok
-        store.finish_run(run_id, health.FAILED, stats, f"{type(e).__name__}: {e}")
-        typer.echo(f"RUN FAILED: {type(e).__name__}", err=True)
+        from agent.errors import safe_error
+        store.finish_run(run_id, health.FAILED, stats, safe_error(e))
+        typer.echo(f"RUN FAILED: {safe_error(e)}", err=True)
         raise typer.Exit(1)
     stats.update(health.source_stats(sources))
     status, reason = health.evaluate(stats)
@@ -86,9 +99,16 @@ def health_check(max_age_hours: int = 30) -> None:
 
 @app.command()
 def migrate() -> None:
-    """Apply explicit schema migrations."""
+    """Apply explicit schema migrations (and report what was really applied). Exit 1 on any failure."""
+    from agent.errors import safe_error
     s = get_settings()
-    typer.echo(f"applied: {_store(s).migrate() or 'nothing (up to date)'}")
+    try:
+        st = Store(s.database_url or "sqlite:///agent.db", auto_migrate=False)
+        done = st.migrate()
+    except Exception as e:  # noqa: BLE001
+        typer.echo(f"MIGRATION FAILED: {safe_error(e)}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"applied: {done or 'nothing (already up to date)'}")
 
 
 @app.command()
@@ -199,19 +219,29 @@ def validate_all() -> None:
 
 @app.command()
 def redraft() -> None:
-    """Regenerate the letters of pending applications (e.g. after improving the prompts)."""
+    """Regenerate letters of pending applications and of 'drafted' ones (blocked by validation / emptied by remediation).
+    A letter only reaches pending_approval after the document validator accepts it."""
     from agent.drafting import draft_letter, draft_spontaneous
+    from agent.sender import cv_for, load_profile
+    from agent.validate import check_document
     s = get_settings()
     _real_llm(s)
     _, llm = build(s)
     st = _store(s)
-    profile = Path("config/profile.md").read_text()
-    n = 0
-    for a in st.pending():
+    profile = load_profile()
+    n = moved = 0
+    for a in st.pending() + st.by_status(AppStatus.DRAFTED):
         a.draft = (draft_spontaneous if a.job.source == "contacts" else draft_letter)(llm, profile, a.job)
+        chk = check_document(a.draft, a.job, profile, cv_for(a.job, s))
+        a.doc_check = chk.summary()
+        if a.status == AppStatus.DRAFTED and chk.ok:
+            a.move(AppStatus.PENDING_APPROVAL)
+            moved += 1
+        elif a.status == AppStatus.PENDING_APPROVAL and not chk.ok:
+            st.set_fields(a.job.dedup_key, doc_check=a.doc_check)  # stays pending; dashboard blocks approval
         st.save(a)
         n += 1
-    typer.echo(f"redrafted {n}")
+    typer.echo(f"redrafted {n}, {moved} moved to pending_approval after validation")
 
 
 @app.command()

@@ -13,21 +13,26 @@ ROLE_FAMILIES = {
     "frontend": r"\b(front[- ]?end|frontend|react|angular|vue|next\.?js|web developer|d[ée]veloppeur web)\b",
     "swe": r"\b(software|d[ée]veloppeu\w+|developer|engineer|ing[ée]nieur (logiciel|informatique|d[ée]veloppement)|programmeur|mobile|android)\b",
     "research": r"\b(research|recherche|r&d|phd)\b",
+    "data": r"\b(data|donn[ée]es|analytics|business intelligence)\b",   # "Stage PFE Data", "Data Analyst Intern"
 }
 # Roles that are not software internships (call centres, sales, support, telemarketing, ...).
 NON_TECH = (r"t[ée]l[ée]conseill\w*|centre d'appel|call[- ]?cent\w*|t[ée]l[ée]marketing|t[ée]l[ée]prospect\w*|"
             r"service client|customer (service|support|care)|conseiller (client|commercial)|charg[ée]e? de client[èe]le|"
             r"agent (commercial|de saisie)|assistant(e)? (commercial|administratif|de direction)|vendeu\w*|"
-            r"commercial(e)?\b|comptab\w*|chauffeur|magasinier|caissi\w*|serveu\w*|\bsupport (level|n1)|helpdesk")
-INTERN = r"\b(stage|stagiaire|intern(ship)?|pfa|pfe|trainee|werkstudent|working student|praktikum|alternance|apprenti\w*)\b"
-SENIOR = r"\b(senior|sr\.?|lead|principal|staff|manager|head of|directeur|responsable|architect|expert|confirm[ée]|exp[ée]riment[ée])\b"
+            r"commercial(e)?\b|comptab\w*|chauffeur|magasinier|caissi\w*|serveu\w*|\bsupport (level|n1)|helpdesk|"
+            r"\bsales\b|business development|\bmarketing\b|\brecruit\w*|data entry|saisie")
+INTERN = r"(?<![\w-])(?<!early )(?<!late )(?<!growth )(?<!seed )(?<!next )(?<!startup )(stage(?![\w-])(?!\s+(startup|company|compan|business|funding|vc))|stagiaire|intern(ship)?|pfa|pfe|trainee|werkstudent|working student|praktikum|alternance|apprenti\w*)\b"
+SENIOR = r"\b(senior|sr\.?|principal|staff|head of|directeur|confirm[ée]|exp[ée]riment[ée])\b"
+SOFT_SENIOR = r"\b(lead|manager|responsable|architect|expert)\b"   # only a verdict when the title is not an internship
+PREF_WORDS = r"\b(plus|nice to have|bonus|asset|atout|souhait\w*|appr[ée]ci\w*|preferred|pr[ée]f[ée]r\w*|advantage|avantage)\b"
+RANGE_YEARS = r"(\d{1,2})\s*(?:to|-|–|à|a)\s*(\d{1,2})\s*\+?\s*(?:ans?|years?|yrs?)\b"
 YEARS = r"(\d{1,2})\s*\+?\s*(?:ans?|years?|yrs?)\b[^.\n]{0,40}(?:exp[ée]rience|experience|d'exp)|(?:exp[ée]rience|experience)[^.\n]{0,40}?(\d{1,2})\s*\+?\s*(?:ans?|years?)"
 NEEDS_AUTH = (r"(must|need to|required to)[^.\n]{0,30}(authori[sz]ed|eligible|right) to work|work authori[sz]ation|"
-              r"no (visa )?sponsorship|(without|not) (require|provide)[^.\n]{0,15}sponsorship|us citizen|security clearance|"
-              r"green card|eligible to work in the (us|uk|eu)|permis de travail (requis|obligatoire)")
+              r"us citizen|security clearance|green card|eligible to work in the (us|uk|eu)|permis de travail (requis|obligatoire)")
+NO_SPONSOR = r"no (visa )?sponsorship|(without|not|n't)[^.\n]{0,15}(require|provide|offer)[^.\n]{0,15}sponsorship"
 LANG_BLOCK = (r"(fluent|native|proficien\w*|business[- ]level|c1|c2|required|must)[^.\n]{0,25}\b(german|deutsch|dutch|japanese|"
               r"mandarin|korean|italian|spanish|portuguese|polish|swedish)\b|\b(german|deutsch|dutch|japanese)[^.\n]{0,20}(fluent|native|required|mandatory)")
-MOROCCO = r"\b(maroc|morocco|rabat|casablanca|casa\b|kenitra|k[ée]nitra|sal[ée]|t[ée]mara|tanger|marrakech|fes|f[èe]s|agadir)\b"
+MOROCCO = r"\b(maroc|morocco|rabat|casablanca|casa\b|kenitra|k[ée]nitra|t[ée]mara|tanger|marrakech|f[èe]s\b|agadir)\b|\bsal[é]\b|\bsale(?=,?\s*(maroc|morocco))"
 REMOTE = r"\b(remote|t[ée]l[ée]travail|worldwide|anywhere|work from home)\b"
 OPEN_WORLD = r"(emea|europe|worldwide|anywhere|global|open to (candidates|applicants) (worldwide|from))"
 DURATION = r"(\d{1,2})\s*(?:-|à|to)?\s*(\d{1,2})?\s*(mois|months?)"
@@ -46,7 +51,7 @@ class Eligibility:
     skills_matched: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
-        head = "OK" if self.passed else "REJET: " + "; ".join(self.reasons)
+        head = ("OK" + (" (a verifier: " + "; ".join(self.reasons) + ")" if self.reasons else "")) if self.passed else "REJET: " + "; ".join(self.reasons)
         lines = [head, f"famille={self.role_family} type={self.pfa_class} lieu={self.location_tier}"]
         if self.skills_matched:
             lines.append("competences en commun: " + ", ".join(self.skills_matched))
@@ -60,6 +65,14 @@ class Eligibility:
 
 def _quote(text: str, m: re.Match, w: int = 50) -> str:
     return re.sub(r"\s+", " ", text[max(0, m.start() - w): m.end() + w]).strip()[:140]
+
+
+def _preferred(text: str, m: re.Match) -> bool:
+    """True when the match sits in a sentence that only calls it a plus / nice to have / preferred."""
+    a = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+    b_candidates = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
+    sentence = text[a: min(b_candidates) if b_candidates else len(text)]
+    return bool(re.search(PREF_WORDS, sentence, re.I))
 
 
 def _sections(desc: str) -> tuple[list[str], list[str]]:
@@ -128,16 +141,27 @@ def assess(title: str, description: str = "", location: str = "", company: str =
     if e.pfa_class == "not_internship":
         e.passed = False
         e.reasons.append("ce n'est pas un stage")
+        e.evidence.append(f"titre: {title[:100]} (aucun mot stage/intern/pfa dans l'offre)")
     if e.pfa_class == "pfe":
         e.passed = False
         e.reasons.append("stage de fin d'etudes (PFE) : hors cible PFA 2027")
 
-    ms = re.search(SENIOR, title, re.I)
+    ms = re.search(SENIOR, title, re.I) or (None if re.search(INTERN, title, re.I) else re.search(SOFT_SENIOR, title, re.I))
     if ms:
         e.passed = False
         e.reasons.append("niveau senior/management")
         e.evidence.append(_quote(title, ms))
+    ranged = {m.start() for m in re.finditer(RANGE_YEARS, description, re.I)}
+    for m in re.finditer(RANGE_YEARS, description, re.I):
+        lo = int(m.group(1))
+        if lo >= 3 and not _preferred(description, m):
+            e.passed = False
+            e.reasons.append(f"{lo}+ ans d'experience exiges")
+            e.evidence.append(_quote(description, m))
+            break
     for m in re.finditer(YEARS, description, re.I):
+        if any(abs(m.start() - r) < 12 for r in ranged) or _preferred(description, m):
+            continue  # "1 to 3 years" asks for 1; "3 years preferred" is not a requirement
         n = int(next(g for g in m.groups() if g))
         if n >= 3:
             e.passed = False
@@ -150,7 +174,18 @@ def assess(title: str, description: str = "", location: str = "", company: str =
         e.passed = False
         e.reasons.append("autorisation de travail / visa non compatible")
         e.evidence.append(_quote(blob, mv))
-    ml = re.search(LANG_BLOCK, blob, re.I)
+    msp = re.search(NO_SPONSOR, blob, re.I)
+    open_loc = bool(re.search(MOROCCO, blob, re.I) or re.search(REMOTE, blob, re.I) or re.search(OPEN_WORLD, blob, re.I))
+    if msp and not mv:
+        if open_loc:   # a neutral "we do not sponsor" next to a Morocco/remote role is not a blocker: human check
+            e.reasons.append("a verifier : mention de sponsoring de visa, poste Maroc/remote")
+            e.evidence.append(_quote(blob, msp))
+        else:
+            mv = msp
+            e.passed = False
+            e.reasons.append("pas de sponsoring de visa pour un poste hors Maroc")
+            e.evidence.append(_quote(blob, msp))
+    ml = next((m for m in re.finditer(LANG_BLOCK, blob, re.I) if not _preferred(blob, m)), None)
     if ml:
         e.passed = False
         e.reasons.append("langue exigee que le profil n'a pas (FR/EN/AR seulement)")

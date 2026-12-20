@@ -23,7 +23,7 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
     for src in sources:
         for job in src.fetch():
             st["fetched"] += 1
-            ck = content_key(job.company, job.title)
+            ck = content_key(job.company, job.title, job.location, job.source, job.external_id)
             if job.dedup_key in seen or ck in seen:  # duplicate prevention (same id, or same offer on another board)
                 continue
             st["new"] += 1

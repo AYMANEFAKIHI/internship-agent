@@ -26,9 +26,6 @@ RULES = [
     ("rejection", r"(nous (regrettons|avons le regret)|malheureusement|n'avons pas retenu|ne pouvons pas donner suite|"
                   r"candidature n'a pas [ée]t[ée] retenue|unfortunately|regret to inform|not (be )?moving forward|"
                   r"decided to (move|proceed) (forward )?with (other|another)|position has been filled|poste (est )?pourvu)"),
-    ("interview", r"(entretien|interview|rendez-vous t[ée]l[ée]phonique|call with|schedule a (call|chat)|"
-                  r"disponibilit[ée]s?|availability for a|invit\w+ [àa] un (entretien|call)|test technique|technical (test|assessment)|"
-                  r"google meet|zoom\.us|teams\.microsoft)"),
     ("document_request", r"(merci de (nous )?(fournir|envoyer|transmettre)|veuillez (nous )?(fournir|envoyer|joindre)|"
                          r"pi[èe]ces? (manquantes?|suppl[ée]mentaires?)|convention de stage|attestation|please (send|provide|attach)|"
                          r"could you (send|share)|lettre de motivation|bulletin|relev[ée] de notes)"),
@@ -37,6 +34,15 @@ RULES = [
     ("auto_ack", r"(accus[ée] de r[ée]ception|nous avons bien re[çc]u votre candidature|this is an automated|thank you for applying|"
                  r"votre candidature a bien [ée]t[ée] enregistr|do not reply|merci d'avoir postul)"),
 ]
+# A real invitation names a concrete next step. A bare mention of "entretien"/"interview"/"disponibilites" is not one.
+INTERVIEW_STRONG = (r"(nous vous invitons (?:[àa]|pour) (?:un|une|passer)|we would like to (?:invite you|schedule|arrange)|"
+                    r"invite you to (?:an? )?(?:interview|call)|invit\w+ [àa] un (?:entretien|call)|je vous propose (?:un|de)[^.\n]{0,20}"
+                    r"(?:entretien|[ée]change|rendez-vous)|convoqu\w+|calendly\.com|meet\.google\.com/|zoom\.us/j/|"
+                    r"teams\.microsoft\.com/l/meetup|(?:entretien|interview)[^.\n]{0,40}(?:le|on|[àa]|at)\s+\d|\b\d{1,2}\s?[h:]\s?\d{2}\b|"
+                    r"test technique|technical (?:test|assessment)|(?:merci de|please)[^.\n]{0,25}(?:choisir|confirmer|pick|choose|select)"
+                    r"[^.\n]{0,25}(?:cr[ée]neau|horaire|slot|time))")
+CONDITIONAL = (r"\b(si|if|should|might|may|could|pourrions|pourrons|pourra|le cas [ée]ch[ée]ant|[ée]ventuel\w*|dans le cas o[uù]|"
+               r"in case|in the event|au cas o[uù]|ult[ée]rieurement|later stage)\b")
 CATEGORY_STATUS = {"rejection": "rejected", "interview": "interview", "document_request": "needs_documents",
                    "positive": "positive", "auto_ack": "acknowledged", "unknown": "replied"}
 PRIORITY = {"interview": 5, "document_request": 4, "positive": 3, "rejection": 2, "unknown": 1, "auto_ack": 0}
@@ -51,6 +57,7 @@ class Msg:
     received: datetime
     uid: str = ""
     in_reply_to: str = ""
+    bulk: bool = False   # newsletter / mailing-list / automated marketing: never attached to an application
 
 
 def _dh(v: str | None) -> str:
@@ -81,7 +88,9 @@ def parse_message(raw: bytes, uid: str = "") -> Msg:
         dt = dt.replace(tzinfo=UTC)
     return Msg(message_id=(m["Message-ID"] or f"nomid-{uid}").strip(), sender=email.utils.parseaddr(_dh(m["From"]))[1].lower(),
                subject=_dh(m["Subject"]), body=re.sub(r"\s+", " ", body)[:6000], received=dt, uid=uid,
-               in_reply_to=(m["In-Reply-To"] or "").strip())
+               in_reply_to=(m["In-Reply-To"] or "").strip(),
+               bulk=bool(m["List-Unsubscribe"] or m["List-Id"] or str(m["Precedence"] or "").lower() in {"bulk", "list", "junk"}
+                         or re.match(r"(newsletter|news|marketing|promo|notifications?|mailer|digest|info)[@+.-]", email.utils.parseaddr(_dh(m["From"]))[1].lower())))
 
 
 def fetch_recent(address: str, app_password: str, days: int = 30, client=None) -> list[Msg]:
@@ -112,15 +121,32 @@ def fetch_recent(address: str, app_password: str, days: int = 30, client=None) -
 def classify(msg: Msg) -> tuple[str, str]:
     """Return (category, evidence quote). Unknown if nothing matches: never guess."""
     blob = f"{msg.subject}. {msg.body}"
-    for cat, rx in RULES:
+
+    def quote(m):
+        return re.sub(r"\s+", " ", blob[max(0, m.start() - 60): m.end() + 60]).strip()
+
+    mr = re.search(RULES[0][1], blob, re.I)
+    if mr:  # rejection first: "unfortunately ... we will not invite you to an interview"
+        return "rejection", quote(mr)
+    ack = re.search(dict(RULES)["auto_ack"], blob, re.I)
+    for m in re.finditer(INTERVIEW_STRONG, blob, re.I):
+        a = max(blob.rfind(".", 0, m.start()), blob.rfind("\n", 0, m.start())) + 1
+        ends = [k for k in (blob.find(".", m.end()), blob.find("\n", m.end())) if k != -1]
+        sentence = blob[a: min(ends) if ends else len(blob)]
+        if re.search(CONDITIONAL, sentence, re.I) or ack:   # "if your profile matches we may invite you" / automatic receipt
+            continue
+        return "interview", quote(m)
+    for cat, rx in RULES[1:]:
         m = re.search(rx, blob, re.I)
         if m:
-            return cat, re.sub(r"\s+", " ", blob[max(0, m.start() - 60): m.end() + 60]).strip()
+            return cat, quote(m)
     return "unknown", ""
 
 
 def match_application(msg: Msg, apps: list[dict]) -> tuple[str | None, int]:
-    """Score every sent application; require >= 2 points (exact address = 3, same domain = 2, company in subject/body = 1)."""
+    """Score every sent application; require >= 2 points (exact address = 3, same domain = 1, company in subject/body = 1, title in subject = 1)."""
+    if msg.bulk:
+        return None, 0
     dom = msg.sender.split("@")[-1]
     best, best_s = None, 0
     for a in apps:
@@ -128,7 +154,7 @@ def match_application(msg: Msg, apps: list[dict]) -> tuple[str | None, int]:
         if ce and ce == msg.sender:
             pts += 3
         elif ce and ce.split("@")[-1] == dom and dom not in {"gmail.com", "outlook.com", "hotmail.com", "yahoo.fr", "yahoo.com"}:
-            pts += 2
+            pts += 1   # a shared domain is context, not proof: a newsletter from the same company must not attach
         co = (a.get("company") or "").lower()
         toks = [t for t in re.findall(r"[a-z0-9]{4,}", co) if t not in {"maroc", "morocco", "group", "groupe", "societe"}]
         if toks and any(t in f"{msg.subject} {msg.body[:1500]}".lower() for t in toks):
@@ -236,7 +262,9 @@ def schedule_followups(store: Store, now: datetime | None = None) -> list[dict]:
     for a in _sent_apps(store):
         key = a["dedup_key"]
         with store.engine.connect() as c:
-            replied = c.execute(text("SELECT COUNT(*) FROM emails WHERE dedup_key=:k"), {"k": key}).scalar()
+            # only a genuine, well-matched human answer stops the reminders: not an automatic receipt, not a weak match
+            replied = c.execute(text("SELECT COUNT(*) FROM emails WHERE dedup_key=:k AND category <> 'auto_ack' "
+                                     "AND CAST(match_score AS INTEGER) >= 2"), {"k": key}).scalar()
             stage = c.execute(text("SELECT COUNT(*) FROM events WHERE dedup_key=:k AND event='followup_done'"), {"k": key}).scalar()
         if replied or stage >= len(FOLLOWUP_DAYS):
             store.set_fields(key, followup_at=None) if (replied or stage >= len(FOLLOWUP_DAYS)) else None

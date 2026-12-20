@@ -43,10 +43,26 @@ class Job(BaseModel):
 import re as _re
 
 
-def content_key(company: str, title: str) -> str:
-    """Same offer published on two boards -> same key (company + normalized title)."""
-    n = lambda x: _re.sub(r"[^a-z0-9]+", "", x.lower())  # noqa: E731
-    return f"c:{n(company)}:{n(title)}"
+def _n(x: str) -> str:
+    return _re.sub(r"[^a-z0-9]+", "", (x or "").lower())
+
+
+def _city(location: str) -> str:
+    """Coarse place: first comma-separated part ("Rabat, Maroc" and "Rabat" agree; Paris and Berlin do not)."""
+    return _n(_re.split(r"[,/|(]", location or "")[0])
+
+
+def content_key(company: str, title: str, location: str = "", source: str = "", external_id: str = "") -> str:
+    """Identity of a vacancy across boards: employer + title + coarse location.
+
+    - Known employer: same company/title/city published on two boards -> same key (cross-board dedup). The same
+      title in another city is a different vacancy; a legitimate repost keeps its own source id and is caught by
+      dedup_key first, so only a repost under a NEW id with the same employer/title/city is merged (intended).
+    - Unknown employer (alert-mail sources): the title alone proves nothing, so the key is the source id. Distinct
+      vacancies with the same title are never merged."""
+    if not _n(company):
+        return f"u:{_n(source)}:{_n(external_id)}" if (source or external_id) else f"t:{_n(title)}:{_city(location)}"
+    return f"c:{_n(company)}:{_n(title)}:{_city(location)}"
 
 
 class Score(BaseModel):

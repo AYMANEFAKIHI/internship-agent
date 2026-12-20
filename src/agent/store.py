@@ -33,6 +33,9 @@ MIGRATIONS = [
       "CREATE INDEX IF NOT EXISTS ix_apps_status ON applications (status)"]),
     (3, "emails table (recruitment intelligence)", [], []),  # table itself is declared in agent.recruitment
 ]
+import threading as _threading
+_LOCAL_MIGRATION_LOCK = _threading.Lock()
+MIGRATION_LOCK_KEY = 7270001  # arbitrary constant shared by every migrator
 EXTRA_COLS = ("eligibility", "score_detail", "pfa_class", "conversation_status", "followup_at", "doc_check", "company_key")
 
 
@@ -52,32 +55,64 @@ def normalize_url(url: str) -> str:
 
 
 class Store:
-    def __init__(self, url: str = "sqlite:///agent.db"):
+    def __init__(self, url: str = "sqlite:///agent.db", auto_migrate: bool = True):
         if "<PASSWORD>" in url:
             raise SystemExit("DATABASE_URL still contains <PASSWORD>: edit .env first.")
-        self.engine = create_engine(normalize_url(url))
-        self.migrate()
+        nu = normalize_url(url)
+        # sqlite (dev/tests only): wait for concurrent writers instead of failing with "database is locked"
+        self.engine = create_engine(nu, connect_args={"timeout": 30} if nu.startswith("sqlite") else {})
+        if auto_migrate:
+            self.migrate()
+
+    def _versions(self) -> set[int] | None:
+        """Applied versions, or None if the bookkeeping table does not exist yet."""
+        try:
+            with self.engine.connect() as c:
+                return {r[0] for r in c.execute(select(schema_version.c.version))}
+        except Exception:  # noqa: BLE001 - table missing
+            return None
 
     def migrate(self) -> list[int]:
-        """Apply pending migrations once, in order. Safe to run repeatedly."""
+        """Apply pending migrations once, in order. Safe to run repeatedly and concurrently.
+
+        Fast path: when every version is already recorded nothing is locked and nothing is written, so read-only
+        commands never alter the schema. Otherwise a PostgreSQL session-level advisory lock serializes migrators
+        (one waits, then sees the work done and applies nothing). Supabase's Session pooler (port 5432) keeps
+        session state, so the lock holds; the transaction pooler (6543) would not."""
         import agent.recruitment  # noqa: F401  (registers the emails table on md)
-        md.create_all(self.engine)
-        done: list[int] = []
-        with self.engine.begin() as c:
-            have = {r[0] for r in c.execute(select(schema_version.c.version))}
-        for ver, _desc, cols, stmts in MIGRATIONS:
-            if ver in have:
-                continue
-            with self.engine.begin() as c:
-                for table, col, typ in cols:
-                    existing = {x["name"] for x in inspect(c).get_columns(table)}
-                    if col not in existing:
-                        c.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
-                for st in stmts:
-                    c.execute(text(st))
-                c.execute(schema_version.insert().values(version=ver, applied=datetime.now(UTC)))
-            done.append(ver)
-        return done
+        wanted = {m[0] for m in MIGRATIONS}
+        have = self._versions()
+        if have is not None and wanted <= have:
+            return []
+        pg = self.engine.dialect.name == "postgresql"
+        with self.engine.connect() as lock_conn:
+            lock_conn = lock_conn.execution_options(isolation_level="AUTOCOMMIT")
+            if pg:
+                lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": MIGRATION_LOCK_KEY})
+            else:
+                _LOCAL_MIGRATION_LOCK.acquire()  # sqlite (dev/tests): in-process lock; no cross-process lock needed
+            try:
+                md.create_all(self.engine)
+                done: list[int] = []
+                have = self._versions() or set()  # re-read under the lock
+                for ver, _desc, cols, stmts in MIGRATIONS:
+                    if ver in have:
+                        continue
+                    with self.engine.begin() as c:  # one transaction per migration (PostgreSQL DDL is transactional)
+                        for table, col, typ in cols:
+                            existing = {x["name"] for x in inspect(c).get_columns(table)}
+                            if col not in existing:
+                                c.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
+                        for st in stmts:
+                            c.execute(text(st))
+                        c.execute(schema_version.insert().values(version=ver, applied=datetime.now(UTC)))
+                    done.append(ver)
+                return done
+            finally:
+                if pg:
+                    lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": MIGRATION_LOCK_KEY})
+                else:
+                    _LOCAL_MIGRATION_LOCK.release()
 
     # --- run bookkeeping: a run is only "ok" if it is explicitly finished as ok -------------------
     def start_run(self) -> int:
@@ -113,7 +148,8 @@ class Store:
     def content_keys(self) -> set[str]:
         from agent.models import content_key
         with self.engine.connect() as c:
-            return {content_key(r[0] or "", r[1] or "") for r in c.execute(select(apps.c.company, apps.c.title))}
+            return {content_key(r[0] or "", r[1] or "", r[2] or "", r[3] or "", r[4] or "")
+                    for r in c.execute(select(apps.c.company, apps.c.title, apps.c.location, apps.c.source, apps.c.external_id))}
 
     def save(self, a: Application) -> None:
         row = dict(dedup_key=a.job.dedup_key, source=a.job.source, external_id=a.job.external_id,
