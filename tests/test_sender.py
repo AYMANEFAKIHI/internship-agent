@@ -1,5 +1,6 @@
 from agent.config import Settings
 from agent.models import AppStatus, Application, Job, Score
+from agent.providers.mock import LETTER
 from agent.sender import send_approved
 from agent.store import Store
 
@@ -13,8 +14,8 @@ class Flaky:
 
 
 def mk(st, n, email="hr@x.com"):
-    a = Application(job=Job(source="s", external_id=str(n), title="t", company="c", url="u", contact_email=email),
-                    status=AppStatus.APPROVED, score=Score(value=80), draft="hello")
+    a = Application(job=Job(source="s", external_id=str(n), title="t", company="Acme", url="u", contact_email=email),
+                    status=AppStatus.APPROVED, score=Score(value=80), draft=LETTER)
     st.save(a)
 
 

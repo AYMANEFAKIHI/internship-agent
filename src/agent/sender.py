@@ -3,6 +3,12 @@ from pathlib import Path
 from agent.config import Settings
 from agent.models import AppStatus
 from agent.store import Store
+from agent.validate import check_document
+
+
+def load_profile() -> str:
+    p = Path("config/profile.md")
+    return p.read_text() if p.exists() else ""
 
 
 def cv_for(job, settings: Settings) -> list[str]:
@@ -21,6 +27,11 @@ def send_approved(store: Store, settings: Settings, mail) -> list[str]:
         key = a.job.dedup_key
         if not a.job.contact_email:
             out.append(f"manual apply needed (no email): {a.job.url}")
+            continue
+        chk = check_document(a.draft, a.job, load_profile(), cv_for(a.job, settings))
+        if not chk.ok:  # defense in depth: validation runs again right before any send
+            store.log(key, "send_blocked", chk.summary())
+            out.append(f"blocked by document validation: {key}")
             continue
         if budget <= 0:
             out.append("daily cap reached; remaining approvals wait for tomorrow")

@@ -7,11 +7,11 @@ from agent.providers.mock import MockLLM, MockMail
 class Src:
     name = "s"
     def __init__(self, email): self.email = email
-    def fetch(self): return [Job(source="s", external_id="1", title="Software Developer Intern", company="c", url="u", contact_email=self.email)]
+    def fetch(self): return [Job(source="s", external_id="1", title="Software Developer Intern", company="Acme", url="u", contact_email=self.email)]
 
 
 class High(MockLLM):
-    def complete(self, system, prompt): return "95"
+    def complete(self, system, prompt): return "95" if "Rate 0-100" in system else super().complete(system, prompt)
 
 
 def test_auto_approve_needs_opt_in_email_and_budget():

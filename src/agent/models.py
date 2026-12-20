@@ -63,6 +63,7 @@ class Application(BaseModel):
     eligibility: str = ""
     pfa_class: str = ""
     score_detail: str = ""
+    doc_check: str = ""
 
     def move(self, new: AppStatus) -> None:
         if new not in TRANSITIONS.get(self.status, set()):

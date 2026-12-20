@@ -123,7 +123,7 @@ class Store:
         stmt = stmt.on_conflict_do_update(index_elements=["dedup_key"], set_={"status": row["status"], "score": row["score"], "draft": row["draft"]})
         with self.engine.begin() as c:
             c.execute(stmt)
-        extra = {k: v for k, v in dict(eligibility=a.eligibility, pfa_class=a.pfa_class, score_detail=a.score_detail,
+        extra = {k: v for k, v in dict(eligibility=a.eligibility, pfa_class=a.pfa_class, score_detail=a.score_detail, doc_check=a.doc_check,
                                         company_key=a.job.company.lower()).items() if v}
         if extra:
             self.set_fields(a.job.dedup_key, **extra)

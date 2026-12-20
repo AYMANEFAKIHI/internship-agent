@@ -98,6 +98,13 @@ def pending() -> None:
         typer.echo(f"{a.score.value:3d}  {a.job.company} - {a.job.title}  {a.job.url}")
 
 
+def _real_llm(s):
+    """Never draft real letters with the mock LLM (it once produced the draft '75')."""
+    if s.llm_provider == "mock":
+        typer.echo("LLM_PROVIDER=mock: refusing to draft real letters. Set LLM_PROVIDER=gemini (and the keys).", err=True)
+        raise typer.Exit(1)
+
+
 def _store(s):
     return Store(s.database_url or "sqlite:///agent.db")
 
@@ -110,6 +117,7 @@ def add(title: str, company: str, url: str, email: str = typer.Option("", help="
     from agent.drafting import draft_letter
     from agent.models import Job, Score
     s = get_settings()
+    _real_llm(s)
     _, llm = build(s)
     job = Job(source="manual", external_id=hashlib.sha1(url.encode()).hexdigest()[:10], title=title, company=company,
               url=url, description=description, contact_email=email or None)
@@ -119,10 +127,16 @@ def add(title: str, company: str, url: str, email: str = typer.Option("", help="
     profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
     a = Application(job=job, score=Score(value=100, reasons=["added manually"]))
     a.draft = draft_letter(llm, profile, job)
-    for status in (AppStatus.SCORED, AppStatus.DRAFTED, AppStatus.PENDING_APPROVAL):
+    from agent.sender import cv_for
+    from agent.validate import check_document
+    chk = check_document(a.draft, job, profile, cv_for(job, s))
+    a.doc_check = chk.summary()
+    for status in (AppStatus.SCORED, AppStatus.DRAFTED) + ((AppStatus.PENDING_APPROVAL,) if chk.ok else ()):
         a.move(status)
     st.save(a)
     st.log(job.dedup_key, "manual_add", url)
+    if not chk.ok:
+        typer.echo("letter needs fixing, kept as draft:\n" + chk.summary())
     typer.echo(f"added, pending approval: {job.dedup_key}")
 
 
@@ -141,6 +155,7 @@ def import_contacts(file: str = "data/contacts.csv", limit: int = 30) -> None:
     from agent.drafting import draft_spontaneous
     from agent.models import Score
     s = get_settings()
+    _real_llm(s)
     _, llm = build(s)
     st = _store(s)
     seen = st.seen_keys()
@@ -152,7 +167,11 @@ def import_contacts(file: str = "data/contacts.csv", limit: int = 30) -> None:
             continue
         a = Application(job=job, score=Score(value=70, reasons=["targeted directory import"]))
         a.draft = draft_spontaneous(llm, profile, job)
-        for status in (AppStatus.SCORED, AppStatus.DRAFTED, AppStatus.PENDING_APPROVAL):
+        from agent.sender import cv_for
+        from agent.validate import check_document
+        chk = check_document(a.draft, job, profile, cv_for(job, s))
+        a.doc_check = chk.summary()
+        for status in (AppStatus.SCORED, AppStatus.DRAFTED) + ((AppStatus.PENDING_APPROVAL,) if chk.ok else ()):
             a.move(status)
         st.save(a)
         st.log(job.dedup_key, "contacts_import", job.company)
@@ -161,10 +180,29 @@ def import_contacts(file: str = "data/contacts.csv", limit: int = 30) -> None:
 
 
 @app.command()
+def validate_all() -> None:
+    """Run the document validator on every pending/approved application (read-only, prints a report)."""
+    from agent.sender import cv_for, load_profile
+    from agent.validate import check_document
+    s = get_settings()
+    st = _store(s)
+    bad = 0
+    for status in (AppStatus.PENDING_APPROVAL, AppStatus.APPROVED, AppStatus.DRAFTED):
+        for a in st.by_status(status):
+            chk = check_document(a.draft, a.job, load_profile(), cv_for(a.job, s))
+            st.set_fields(a.job.dedup_key, doc_check=chk.summary())
+            if not chk.ok:
+                bad += 1
+                typer.echo(f"[{status.value}] {a.job.dedup_key} {a.job.company}: " + "; ".join(chk.errors))
+    typer.echo(f"{bad} application(s) with blocking errors")
+
+
+@app.command()
 def redraft() -> None:
     """Regenerate the letters of pending applications (e.g. after improving the prompts)."""
     from agent.drafting import draft_letter, draft_spontaneous
     s = get_settings()
+    _real_llm(s)
     _, llm = build(s)
     st = _store(s)
     profile = Path("config/profile.md").read_text()
@@ -183,6 +221,12 @@ def approve(key: str) -> None:
     a = st.get(key)
     if not a:
         raise typer.Exit("unknown key")
+    from agent.sender import cv_for, load_profile
+    from agent.validate import check_document
+    chk = check_document(a.draft, a.job, load_profile(), cv_for(a.job, get_settings()))
+    if not chk.ok:
+        typer.echo("refused: " + chk.summary(), err=True)
+        raise typer.Exit(1)
     a.move(AppStatus.APPROVED)
     st.save(a)
     typer.echo("approved")

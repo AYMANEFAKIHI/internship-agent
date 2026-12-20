@@ -1,5 +1,7 @@
 from agent.config import Settings
 from agent.eligibility import assess
+from agent.validate import check_document
+from agent.sender import cv_for
 from agent.models import AppStatus, Application, Score, content_key
 from agent.drafting import draft_letter
 from agent.providers.llm import parse_score
@@ -59,6 +61,12 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
             app.draft = draft_letter(llm, profile, job)
             st["drafted"] += 1
             app.move(AppStatus.DRAFTED)
+            chk = check_document(app.draft, job, profile, cv_for(job, settings))
+            app.doc_check = chk.summary()
+            if not chk.ok:  # stays DRAFTED: visible in the dashboard as "a corriger", can't be approved
+                st["doc_blocked"] = st.get("doc_blocked", 0) + 1
+                apps.append(app)
+                continue
             app.move(AppStatus.PENDING_APPROVAL)
             if (auto_ok > 0 and settings.auto_send_min_score > 0 and job.contact_email
                     and app.score.value >= settings.auto_send_min_score):
