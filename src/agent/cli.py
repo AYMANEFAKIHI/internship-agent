@@ -6,6 +6,7 @@ from agent.config import get_settings
 from agent.pipeline import run
 from agent.providers.llm import FallbackLLM, GeminiLLM, GroqLLM
 from agent.providers.mock import MockJobSource, MockLLM, MockMail
+from agent.providers.mail_alerts import MailAlertSource
 from agent.providers.sources import GreenhouseSource, LeverSource, RemotiveSource
 from agent.store import Store
 
@@ -19,6 +20,8 @@ def build(s):
     kw = cfg["keywords"]
     sources = [GreenhouseSource(cfg["greenhouse"], kw), LeverSource(cfg["lever"], kw),
                RemotiveSource(cfg["remotive_search"], kw)]
+    if s.gmail_address and s.gmail_app_password:
+        sources.append(MailAlertSource(s.gmail_address, s.gmail_app_password))
     llms = []
     if s.gemini_api_key:
         llms.append(GeminiLLM(s.gemini_api_key))
