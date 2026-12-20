@@ -9,7 +9,7 @@ SYSTEM = "Rate 0-100 how well this internship fits the candidate profile. Reply 
 
 
 def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
-        mail: MailProvider, seen: set[str], profile: str = "") -> list[Application]:
+        mail: MailProvider, seen: set[str], profile: str = "", enricher=None) -> list[Application]:
     apps: list[Application] = []
     budget = settings.max_scored_per_run
     for src in sources:
@@ -20,6 +20,8 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
                 break  # stay within free-tier quotas; remaining jobs are picked up next run
             budget -= 1
             seen.add(job.dedup_key)
+            if enricher:
+                job = enricher(job)
             app = Application(job=job)
             try:
                 app.score = Score(value=parse_score(llm.complete(SYSTEM, f"{profile}\n\nJOB: {job.title} at {job.company} ({job.location})\n{job.description}")))

@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
 import typer
-from agent.models import AppStatus
+from agent.models import AppStatus, Application
 from agent.config import get_settings
+from agent.enrich import enrich
 from agent.pipeline import run
 from agent.providers.llm import FallbackLLM, GeminiLLM, GroqLLM
 from agent.providers.mock import MockJobSource, MockLLM, MockMail
@@ -36,7 +37,7 @@ def daily() -> None:
     store = Store(s.database_url or "sqlite:///agent.db")
     sources, llm = build(s)
     profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
-    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile)
+    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich)
     for a in new:
         store.save(a)
         store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")
@@ -53,6 +54,30 @@ def pending() -> None:
 
 def _store(s):
     return Store(s.database_url or "sqlite:///agent.db")
+
+
+@app.command()
+def add(title: str, company: str, url: str, email: str = typer.Option("", help="application email"),
+        description: str = typer.Option("", help="offer text, improves the letter")) -> None:
+    """Manually add an offer you found (e.g. one that lists an application email) and draft its letter."""
+    import hashlib
+    from agent.drafting import draft_letter
+    from agent.models import Job, Score
+    s = get_settings()
+    _, llm = build(s)
+    job = Job(source="manual", external_id=hashlib.sha1(url.encode()).hexdigest()[:10], title=title, company=company,
+              url=url, description=description, contact_email=email or None)
+    st = _store(s)
+    if job.dedup_key in st.seen_keys():
+        raise typer.Exit("already added")
+    profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
+    a = Application(job=job, score=Score(value=100, reasons=["added manually"]))
+    a.draft = draft_letter(llm, profile, job)
+    for status in (AppStatus.SCORED, AppStatus.DRAFTED, AppStatus.PENDING_APPROVAL):
+        a.move(status)
+    st.save(a)
+    st.log(job.dedup_key, "manual_add", url)
+    typer.echo(f"added, pending approval: {job.dedup_key}")
 
 
 @app.command()
