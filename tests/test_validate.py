@@ -62,3 +62,20 @@ def test_mock_draft_75_is_blocked():
 def test_company_token_match_ignores_legal_suffix():
     j = Job(source="contacts", external_id="2", title="c", company="MEDITEL MAROC SARL", url="u")
     assert not any("entreprise" in e for e in check_document(GOOD_FR.replace("Acme", "Meditel"), j, PROFILE, []).errors)
+
+
+def test_prepare_never_sends_and_reports_gates(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from agent.cli import app
+    from agent.models import AppStatus, Application, Score
+    from agent.providers.mock import LETTER
+    from agent.store import Store
+    db = f"sqlite:///{tmp_path}/p.db"
+    monkeypatch.setenv("DATABASE_URL", db)
+    st = Store(db)
+    st.save(Application(job=Job(source="lever:x", external_id="1", title="Backend Intern", company="Acme", url="https://x",
+                                contact_email="jobs@acme.com"), status=AppStatus.PENDING_APPROVAL, score=Score(value=85), draft=LETTER))
+    out = CliRunner().invoke(app, ["prepare", "lever:x:1"])
+    assert out.exit_code == 0 and "Rien n'est envoye" in out.output
+    assert "[x] lettre validee" in out.output and "[x] score >= 80" in out.output
+    assert st.get("lever:x:1").status == AppStatus.PENDING_APPROVAL

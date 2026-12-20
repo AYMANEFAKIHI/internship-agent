@@ -1,0 +1,15 @@
+{
+  "_note": "Entreprises tech au Maroc vues dans des offres de stage publiques (recherche web du 2026-12-20). AUCUN email invente : contact_email reste null tant qu'il n'a pas ete verifie sur le site officiel de l'entreprise. A verifier avant toute candidature.",
+  "companies": [
+    {"name": "Sofrecom Maroc", "city": "Rabat / Casablanca", "evidence": "https://joobaz.com/job/campagne-de-stage-pfe-2027-6af6d32cbba5c", "note": "campagne PFE 2027 (hors PFA), 20 sujets", "contact_email": null},
+    {"name": "Bertrandt", "city": "Rabat", "evidence": "https://www.dreamjob.ma/stage/bertrandt-lance-une-campagne-de-recrutement-de-stagiaires-pfe-a-rabat/", "note": "PFE 2027 uniquement", "contact_email": null},
+    {"name": "CENIT", "city": "Rabat", "evidence": "https://ma.indeed.com/q-stage-pfe-informatique-emplois.html", "note": "stage IA 4-6 mois, Bac+4/5", "contact_email": null},
+    {"name": "Ostorlab", "city": "Casablanca", "evidence": "https://ma.indeed.com/cmp/Ostorlab", "note": "Software Engineer Intern, annonce 'stage de fin d'etudes' : probablement PFE", "contact_email": null},
+    {"name": "Capgemini Engineering", "city": "Casablanca", "evidence": "https://ma.indeed.com/q-developer-internship-emplois.html", "note": "stage dev 2-3 mois mentionne, Bac+5 : a verifier pour un 4e annee", "contact_email": null},
+    {"name": "Inspirigence Consulting", "city": "Rabat", "evidence": "https://www.mncjobsgulf.com/jobs/full-stack-backend-developer-intern-rabat-2233788", "note": "Full Stack / Back End Developer Intern", "contact_email": null},
+    {"name": "Payman (RSKM)", "city": "Rabat", "evidence": "https://ae.jobsora.com/jobs-internship-software-engineer-morocco", "note": "Full-stack Engineering Intern (front-end first), annonce non verifiee a la source", "contact_email": null},
+    {"name": "Devoteam Morocco", "city": "Rabat", "evidence": "https://ma.indeed.com/q-java-emplois.html?start=70", "note": "cloud, data, DevOps, fullstack", "contact_email": null},
+    {"name": "Cnexia", "city": "Rabat", "evidence": "https://www.rekrute.com/en/offre-emploi-stage-pfe-recrutement-cnexia-rabat-186208.html", "note": "PFE full stack", "contact_email": null},
+    {"name": "YouCan", "city": "Rabat", "evidence": "https://careers.youcan.shop/", "note": "page carrieres redirigee le 2026-12-20 : offre non confirmee", "contact_email": null}
+  ]
+}

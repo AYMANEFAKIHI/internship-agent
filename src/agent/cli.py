@@ -261,6 +261,35 @@ def mail_sync(days: int = 30) -> None:
 
 
 @app.command()
+def prepare(key: str) -> None:
+    """Show the complete application package for one offer and say whether it is ready. NEVER sends."""
+    from pathlib import Path as P
+    from agent.sender import cv_for, load_profile
+    from agent.validate import check_document
+    s = get_settings()
+    a = _store(s).get(key)
+    if not a:
+        raise typer.Exit("unknown key")
+    cvs = cv_for(a.job, s)
+    chk = check_document(a.draft, a.job, load_profile(), cvs)
+    gates = {
+        "offre ouverte (verifiee a la main sur l'URL)": None,
+        "score >= 80": (a.score.value if a.score else 0) >= 80,
+        "statut ni rejete ni echoue": a.status not in (AppStatus.REJECTED, AppStatus.FAILED),
+        "lettre validee": chk.ok,
+        "destinataire present": bool(a.job.contact_email),
+        "CV joint existe": bool(cvs),
+    }
+    typer.echo(f"{a.job.company} - {a.job.title}\n{a.job.url}\nstatut={a.status.value} score={a.score.value if a.score else '-'}")
+    typer.echo(f"destinataire: {a.job.contact_email or 'AUCUN (candidature par portail)'}")
+    typer.echo("pieces jointes: " + (", ".join(f"{P(c).name} ({P(c).stat().st_size // 1024} Ko)" for c in cvs) or "AUCUNE"))
+    typer.echo("\n--- LETTRE ---\n" + a.draft + "\n--- VALIDATION ---\n" + chk.summary())
+    for g, v in gates.items():
+        typer.echo(f"[{'?' if v is None else 'x' if v else ' '}] {g}")
+    typer.echo("\nRien n'est envoye. Pour continuer : agent approve KEY, puis DRY_RUN=false agent send (apres ton accord explicite).")
+
+
+@app.command()
 def followup_done(key: str) -> None:
     """Record that YOU sent a follow-up for this application (so none is scheduled twice)."""
     st = _store(get_settings())
