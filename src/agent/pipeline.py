@@ -21,7 +21,11 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
             budget -= 1
             seen.add(job.dedup_key)
             app = Application(job=job)
-            app.score = Score(value=parse_score(llm.complete(SYSTEM, f"{profile}\n\nJOB: {job.title} at {job.company} ({job.location})\n{job.description}")))
+            try:
+                app.score = Score(value=parse_score(llm.complete(SYSTEM, f"{profile}\n\nJOB: {job.title} at {job.company} ({job.location})\n{job.description}")))
+            except Exception:  # noqa: BLE001 - LLM outage: leave for a later run, do not mark as seen
+                seen.discard(job.dedup_key)
+                break
             app.move(AppStatus.SCORED)
             if app.score.value < settings.min_score:
                 app.move(AppStatus.REJECTED)

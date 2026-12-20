@@ -16,7 +16,10 @@ class GreenhouseSource:
     def fetch(self) -> list[Job]:
         out = []
         for b in self.boards:
-            r = self.client.get(f"https://boards-api.greenhouse.io/v1/boards/{b}/jobs", params={"content": "true"})
+            try:
+                r = self.client.get(f"https://boards-api.greenhouse.io/v1/boards/{b}/jobs", params={"content": "true"})
+            except httpx.HTTPError:
+                continue  # one flaky source must not stop the run
             if r.status_code != 200:
                 continue
             for j in r.json().get("jobs", []):
@@ -35,7 +38,10 @@ class LeverSource:
     def fetch(self) -> list[Job]:
         out = []
         for c in self.companies:
-            r = self.client.get(f"https://api.lever.co/v0/postings/{c}", params={"mode": "json"})
+            try:
+                r = self.client.get(f"https://api.lever.co/v0/postings/{c}", params={"mode": "json"})
+            except httpx.HTTPError:
+                continue  # one flaky source must not stop the run
             if r.status_code != 200:
                 continue
             for j in r.json():
@@ -55,7 +61,10 @@ class RemotiveSource:
     def fetch(self) -> list[Job]:
         out = []
         for s in self.searches:
-            r = self.client.get("https://remotive.com/api/remote-jobs", params={"search": s})
+            try:
+                r = self.client.get("https://remotive.com/api/remote-jobs", params={"search": s})
+            except httpx.HTTPError:
+                continue  # one flaky source must not stop the run
             if r.status_code != 200:
                 continue
             for j in r.json().get("jobs", []):
