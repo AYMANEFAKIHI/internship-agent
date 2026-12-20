@@ -1,0 +1,34 @@
+name: send-approved
+# Sends ONLY applications you approved in the dashboard (each one validated again right before sending), at most
+# MAX_APPLICATIONS_PER_DAY per day. Nothing is ever approved by this workflow.
+# SAFE BY DEFAULT: it stays a dry run (logs "would send", mails nobody) until you create the repository variable
+# SEND_ENABLED=true  (Settings > Secrets and variables > Actions > Variables). Delete or set it to false to stop instantly.
+on:
+  schedule: [{cron: "23 9 * * *"}, {cron: "49 15 * * *"}]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: send-approved
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e .
+      - run: agent migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: send approved applications
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DRY_RUN: ${{ vars.SEND_ENABLED == 'true' && 'false' || 'true' }}
+          MAX_APPLICATIONS_PER_DAY: "5"
+          LLM_PROVIDER: gemini
+        run: agent send | tee -a "$GITHUB_STEP_SUMMARY"

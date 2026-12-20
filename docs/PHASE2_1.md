@@ -17,3 +17,6 @@ report id = date + recipient hash; claim by conditional INSERT/UPDATE; attempt c
 
 ## Not verified against real services
 Real PostgreSQL concurrency (advisory lock) — embedded Postgres could not start in the sandbox; SQLite concurrency is tested. Real SMTP/IMAP, Vercel build, GitHub Actions run, and the tzdata offset of the runner are unverified here.
+
+## Hands-off sending (review once, send automatically)
+You review and approve in the dashboard in one sitting (only validated letters can be approved; "Approuver" on a score threshold approves the whole validated batch). The `send-approved` workflow then sends them by itself, at most 5 per day, re-validating each letter right before sending, even while you are studying. It is a dry run until you create the repository variable `SEND_ENABLED=true`; remove it to stop. Approval stays a human act: nothing is approved automatically. Each evening's report shows how many approved applications are waiting.
