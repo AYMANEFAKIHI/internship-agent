@@ -1,0 +1,22 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    dry_run: bool = True  # safe by default: nothing is ever sent
+    approval_level: int = 1  # 1=approve every application, 2=approve borderline, 3=auto (disabled in MVP)
+    max_scored_per_run: int = 30
+    min_score: int = 60
+    max_applications_per_day: int = 10
+    llm_provider: str = "mock"
+    gemini_api_key: str = ""
+    groq_api_key: str = ""
+    tavily_api_key: str = ""
+    exa_api_key: str = ""
+    database_url: str = ""
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+
+
+def get_settings() -> Settings:
+    return Settings()

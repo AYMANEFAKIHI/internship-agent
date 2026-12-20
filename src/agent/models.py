@@ -1,0 +1,56 @@
+from enum import StrEnum
+from pydantic import BaseModel, Field
+
+
+class AppStatus(StrEnum):
+    DISCOVERED = "discovered"
+    SCORED = "scored"
+    REJECTED = "rejected"
+    DRAFTED = "drafted"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+# Allowed transitions of the application state machine.
+TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
+    AppStatus.DISCOVERED: {AppStatus.SCORED, AppStatus.REJECTED},
+    AppStatus.SCORED: {AppStatus.DRAFTED, AppStatus.REJECTED},
+    AppStatus.DRAFTED: {AppStatus.PENDING_APPROVAL},
+    AppStatus.PENDING_APPROVAL: {AppStatus.APPROVED, AppStatus.REJECTED},
+    AppStatus.APPROVED: {AppStatus.SENT, AppStatus.FAILED},
+    AppStatus.FAILED: {AppStatus.APPROVED},
+}
+
+
+class Job(BaseModel):
+    source: str
+    external_id: str
+    title: str
+    company: str
+    location: str = ""
+    url: str
+    description: str = ""
+    contact_email: str | None = None
+
+    @property
+    def dedup_key(self) -> str:
+        return f"{self.source}:{self.external_id}".lower()
+
+
+class Score(BaseModel):
+    value: int = Field(ge=0, le=100)
+    reasons: list[str] = []
+
+
+class Application(BaseModel):
+    job: Job
+    status: AppStatus = AppStatus.DISCOVERED
+    score: Score | None = None
+    draft: str = ""
+
+    def move(self, new: AppStatus) -> None:
+        if new not in TRANSITIONS.get(self.status, set()):
+            raise ValueError(f"illegal transition {self.status} -> {new}")
+        self.status = new

@@ -1,0 +1,36 @@
+from agent.config import Settings
+from agent.models import AppStatus
+from agent.store import Store
+
+
+def send_approved(store: Store, settings: Settings, mail) -> list[str]:
+    """Idempotent: only APPROVED applications are touched, and SENT is recorded right after a
+    confirmed send, so a retry can never email the same job twice."""
+    out: list[str] = []
+    budget = settings.max_applications_per_day - store.count_today("sent")
+    for a in store.by_status(AppStatus.APPROVED):
+        key = a.job.dedup_key
+        if not a.job.contact_email:
+            out.append(f"manual apply needed (no email): {a.job.url}")
+            continue
+        if budget <= 0:
+            out.append("daily cap reached; remaining approvals wait for tomorrow")
+            break
+        if settings.dry_run:
+            store.log(key, "dry_run_send", a.job.contact_email)
+            out.append(f"[dry-run] would send to {a.job.contact_email}: {a.job.title}")
+            continue
+        try:
+            mail.send(a.job.contact_email, f"Candidature - {a.job.title}", a.draft, [])
+        except Exception as e:  # noqa: BLE001
+            a.move(AppStatus.FAILED)
+            store.save(a)
+            store.log(key, "send_failed", type(e).__name__)
+            out.append(f"failed: {key}")
+            continue
+        a.move(AppStatus.SENT)
+        store.save(a)
+        store.log(key, "sent", a.job.contact_email)
+        budget -= 1
+        out.append(f"sent: {key}")
+    return out

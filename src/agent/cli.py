@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+import typer
+from agent.models import AppStatus
+from agent.config import get_settings
+from agent.pipeline import run
+from agent.providers.llm import FallbackLLM, GeminiLLM, GroqLLM
+from agent.providers.mock import MockJobSource, MockLLM, MockMail
+from agent.providers.sources import GreenhouseSource, LeverSource, RemotiveSource
+from agent.store import Store
+
+app = typer.Typer()
+
+
+def build(s):
+    if s.llm_provider == "mock":
+        return [MockJobSource()], MockLLM()
+    cfg = json.loads(Path("config/sources.json").read_text())
+    kw = cfg["keywords"]
+    sources = [GreenhouseSource(cfg["greenhouse"], kw), LeverSource(cfg["lever"], kw),
+               RemotiveSource(cfg["remotive_search"], kw)]
+    llms = []
+    if s.gemini_api_key:
+        llms.append(GeminiLLM(s.gemini_api_key))
+    if s.groq_api_key:
+        llms.append(GroqLLM(s.groq_api_key))
+    return sources, FallbackLLM(*llms)
+
+
+@app.command()
+def daily() -> None:
+    s = get_settings()
+    store = Store(s.database_url or "sqlite:///agent.db")
+    sources, llm = build(s)
+    profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
+    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile)
+    for a in new:
+        store.save(a)
+        store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")
+        store.log(a.job.dedup_key, a.status.value, a.job.url)
+    typer.echo(f"dry_run={s.dry_run} scored={len(new)} pending_approval={sum(a.status == AppStatus.PENDING_APPROVAL for a in new)}")
+
+
+@app.command()
+def pending() -> None:
+    s = get_settings()
+    for a in Store(s.database_url or "sqlite:///agent.db").pending():
+        typer.echo(f"{a.score.value:3d}  {a.job.company} - {a.job.title}  {a.job.url}")
+
+
+def _store(s):
+    return Store(s.database_url or "sqlite:///agent.db")
+
+
+@app.command()
+def approve(key: str) -> None:
+    """Approve a pending application by its key (source:external_id)."""
+    st = _store(get_settings())
+    a = st.get(key)
+    if not a:
+        raise typer.Exit("unknown key")
+    a.move(AppStatus.APPROVED)
+    st.save(a)
+    typer.echo("approved")
+
+
+@app.command()
+def send() -> None:
+    """Send approved applications that have a contact email. Honors DRY_RUN and the daily cap."""
+    from agent.providers.smtp import GmailSMTP
+    from agent.sender import send_approved
+    s = get_settings()
+    mail = GmailSMTP(s.gmail_address, s.gmail_app_password) if not s.dry_run else MockMail()
+    for line in send_approved(_store(s), s, mail):
+        typer.echo(line)
+
+
+@app.command()
+def report() -> None:
+    """Daily summary: pending approvals, sent today, LLM calls (all free tiers = 0 USD)."""
+    s = get_settings()
+    st = _store(s)
+    typer.echo(f"pending={len(st.pending())} sent_today={st.count_today('sent')} "
+               f"llm_calls_today={st.count_today('llm_call')} cost_usd=0.00 (free tiers)")
+
+
+if __name__ == "__main__":
+    app()
