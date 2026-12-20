@@ -9,13 +9,13 @@
 # Status matrix
 | Area | Implemented | Tested | Production-verified |
 |---|---|---|---|
-| Sources (Greenhouse, Lever) | yes | unit (mock HTTP) + live fetch | no (scheduled run not seen yet) |
+| Sources (Greenhouse, Lever) | yes | unit (mock HTTP) + live fetch | **yes** (green Actions run) |
 | Remotive | yes | unit | no (0 live results in test) |
-| LLM scoring + letter (Gemini/Groq) | yes | live calls OK | no |
+| LLM scoring + letter (Gemini/Groq) | yes | live calls OK | **yes** (green Actions run) |
 | State machine, dedup, idempotent send, daily cap | yes | unit | no |
 | SQLite store | yes | unit + e2e | n/a |
-| Postgres/Supabase store | yes | URL normalisation only | **no** (sandbox cannot reach the DB) |
+| Postgres/Supabase store | yes | live run via Session pooler | **yes** (tables created, jobs stored) |
 | Gmail SMTP sending | yes | not tested | no |
 | Dashboard | yes | builds | no (needs real DB) |
-| GitHub Actions workflow | yes | not run | no |
+| GitHub Actions workflow | yes | manual run #1 green (1m35s, dry-run) | **yes** (manual); scheduled run not yet seen |
 | Telegram, response tracking, CV tailoring to PDF | not done | - | - |
