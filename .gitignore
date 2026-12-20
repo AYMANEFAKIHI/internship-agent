@@ -12,3 +12,4 @@ agent.db
 .DS_Store
 src/*.egg-info/
 .venv/
+data/

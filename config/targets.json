@@ -1,0 +1,18 @@
+{
+  "cities": [
+    "rabat",
+    "casablanca",
+    "kenitra",
+    "salé",
+    "sale",
+    "temara",
+    "skhirat",
+    "mohammedia",
+    "bouskoura",
+    "nouaceur"
+  ],
+  "company_regex": "\\b(informat\\w*|soft\\w*|digital\\w*|num[ée]r\\w*|technolog\\w*|data|cloud|t[ée]l[ée]com\\w*|it|web|r[ée]seaux?|network\\w*|consult\\w*|innovation|si|systems?)\\b",
+  "role_regex": "informat|\\bdsi\\b|\\bsi\\b|digital|syst[eè]me|d[ée]velop|technique|ing[ée]nieur|ressources humaines|\\brh\\b|recrut|talent|stage",
+  "exclude_company_regex": "wiring|automotive|plastique|acier|fonderie|pharma|labo|nucl|btp|immobili|hotel|assurance|bank|banque|essais|electrical",
+  "max_per_company": 1
+}

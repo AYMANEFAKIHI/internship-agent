@@ -90,6 +90,40 @@ def add(title: str, company: str, url: str, email: str = typer.Option("", help="
 
 
 @app.command()
+def contacts_preview(file: str = "data/contacts.csv", limit: int = 30) -> None:
+    """List which companies of the directory would be targeted (names and cities only)."""
+    from agent.contacts import load, load_cfg, select
+    for r in select(load(file), load_cfg(), limit):
+        typer.echo(f"{r['company_name'].strip()[:45]:45s} {r['city'].strip():12s} {r.get('role','')[:30]}")
+
+
+@app.command()
+def import_contacts(file: str = "data/contacts.csv", limit: int = 30) -> None:
+    """Queue targeted spontaneous applications (pending approval; nothing is sent)."""
+    from agent.contacts import load, load_cfg, select, to_job
+    from agent.drafting import draft_spontaneous
+    from agent.models import Score
+    s = get_settings()
+    _, llm = build(s)
+    st = _store(s)
+    seen = st.seen_keys()
+    profile = Path("config/profile.md").read_text()
+    n = 0
+    for r in select(load(file), load_cfg(), limit):
+        job = to_job(r)
+        if job.dedup_key in seen:
+            continue
+        a = Application(job=job, score=Score(value=70, reasons=["targeted directory import"]))
+        a.draft = draft_spontaneous(llm, profile, job)
+        for status in (AppStatus.SCORED, AppStatus.DRAFTED, AppStatus.PENDING_APPROVAL):
+            a.move(status)
+        st.save(a)
+        st.log(job.dedup_key, "contacts_import", job.company)
+        n += 1
+    typer.echo(f"queued {n} spontaneous applications for approval")
+
+
+@app.command()
 def approve(key: str) -> None:
     """Approve a pending application by its key (source:external_id)."""
     st = _store(get_settings())
