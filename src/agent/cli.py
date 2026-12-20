@@ -48,7 +48,7 @@ def daily() -> None:
     stats: dict = {}
     run_id = store.start_run()
     try:
-        new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich, auto_ok, stats)
+        new = run(s, sources, llm, MockMail(), store.seen_keys() | store.content_keys(), profile, enrich, auto_ok, stats)
         for a in new:
             store.save(a)
             store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")

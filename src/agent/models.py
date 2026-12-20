@@ -40,6 +40,15 @@ class Job(BaseModel):
         return f"{self.source}:{self.external_id}".lower()
 
 
+import re as _re
+
+
+def content_key(company: str, title: str) -> str:
+    """Same offer published on two boards -> same key (company + normalized title)."""
+    n = lambda x: _re.sub(r"[^a-z0-9]+", "", x.lower())  # noqa: E731
+    return f"c:{n(company)}:{n(title)}"
+
+
 class Score(BaseModel):
     value: int = Field(ge=0, le=100)
     reasons: list[str] = []
@@ -51,6 +60,9 @@ class Application(BaseModel):
     score: Score | None = None
     draft: str = ""
     auto_approved: bool = False
+    eligibility: str = ""
+    pfa_class: str = ""
+    score_detail: str = ""
 
     def move(self, new: AppStatus) -> None:
         if new not in TRANSITIONS.get(self.status, set()):

@@ -1,5 +1,6 @@
 from agent.config import Settings
-from agent.models import AppStatus, Application, Score
+from agent.eligibility import assess
+from agent.models import AppStatus, Application, Score, content_key
 from agent.drafting import draft_letter
 from agent.providers.llm import parse_score
 from agent.providers.base import JobSource, LLMProvider, MailProvider
@@ -20,16 +21,27 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
     for src in sources:
         for job in src.fetch():
             st["fetched"] += 1
-            if job.dedup_key in seen:  # duplicate prevention
+            ck = content_key(job.company, job.title)
+            if job.dedup_key in seen or ck in seen:  # duplicate prevention (same id, or same offer on another board)
                 continue
             st["new"] += 1
             if budget <= 0:
                 break  # stay within free-tier quotas; remaining jobs are picked up next run
             budget -= 1
             seen.add(job.dedup_key)
+            seen.add(ck)
             if enricher:
                 job = enricher(job)
             app = Application(job=job)
+            el = assess(job.title, job.description, job.location, job.company, profile, job.source)
+            app.eligibility, app.pfa_class = el.summary(), el.pfa_class
+            if not el.passed:  # hard rule: no LLM call, no draft
+                app.score = Score(value=0, reasons=el.reasons)
+                app.score_detail = el.summary()
+                st["ineligible"] = st.get("ineligible", 0) + 1
+                app.move(AppStatus.REJECTED)
+                apps.append(app)
+                continue
             try:
                 app.score = Score(value=parse_score(llm.complete(SYSTEM, f"{profile}\n\nJOB: {job.title} at {job.company} ({job.location})\n{job.description}")))
             except Exception:  # noqa: BLE001 - LLM outage: leave for a later run, do not mark as seen
@@ -37,6 +49,7 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
                 st["llm_errors"] += 1
                 break
             st["scored"] += 1
+            app.score_detail = f"score LLM: {app.score.value}/100\n{el.summary()}"
             app.move(AppStatus.SCORED)
             if app.score.value < settings.min_score:
                 st["rejected"] += 1

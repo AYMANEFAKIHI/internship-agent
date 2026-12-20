@@ -108,6 +108,11 @@ class Store:
         with self.engine.connect() as c:
             return {r[0] for r in c.execute(select(apps.c.dedup_key))}
 
+    def content_keys(self) -> set[str]:
+        from agent.models import content_key
+        with self.engine.connect() as c:
+            return {content_key(r[0] or "", r[1] or "") for r in c.execute(select(apps.c.company, apps.c.title))}
+
     def save(self, a: Application) -> None:
         row = dict(dedup_key=a.job.dedup_key, source=a.job.source, external_id=a.job.external_id,
                    title=a.job.title, company=a.job.company, location=a.job.location, url=a.job.url,
@@ -118,6 +123,10 @@ class Store:
         stmt = stmt.on_conflict_do_update(index_elements=["dedup_key"], set_={"status": row["status"], "score": row["score"], "draft": row["draft"]})
         with self.engine.begin() as c:
             c.execute(stmt)
+        extra = {k: v for k, v in dict(eligibility=a.eligibility, pfa_class=a.pfa_class, score_detail=a.score_detail,
+                                        company_key=a.job.company.lower()).items() if v}
+        if extra:
+            self.set_fields(a.job.dedup_key, **extra)
 
     def get(self, key: str) -> Application | None:
         with self.engine.connect() as c:

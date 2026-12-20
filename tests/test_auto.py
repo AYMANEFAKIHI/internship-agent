@@ -7,7 +7,7 @@ from agent.providers.mock import MockLLM, MockMail
 class Src:
     name = "s"
     def __init__(self, email): self.email = email
-    def fetch(self): return [Job(source="s", external_id="1", title="Intern", company="c", url="u", contact_email=self.email)]
+    def fetch(self): return [Job(source="s", external_id="1", title="Software Developer Intern", company="c", url="u", contact_email=self.email)]
 
 
 class High(MockLLM):

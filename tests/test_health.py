@@ -11,7 +11,7 @@ from agent.store import Store
 
 class OneJob:
     def fetch(self):
-        return [Job(source="t", external_id="1", title="Stage PFA", company="X", url="u", description="d")]
+        return [Job(source="t", external_id="1", title="Stage PFA Développeur", company="X", url="u", description="d")]
 
 
 class DeadLLM:
