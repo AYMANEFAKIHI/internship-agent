@@ -82,3 +82,8 @@ class Store:
         with self.engine.connect() as c:
             return c.execute(select(func.count()).select_from(events)
                              .where(events.c.event == event, events.c.ts >= start)).scalar_one()
+
+    def count_status(self, *statuses: AppStatus) -> int:
+        with self.engine.connect() as c:
+            return c.execute(select(func.count()).select_from(apps)
+                             .where(apps.c.status.in_([x.value for x in statuses]))).scalar_one()

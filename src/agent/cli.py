@@ -37,11 +37,20 @@ def daily() -> None:
     store = Store(s.database_url or "sqlite:///agent.db")
     sources, llm = build(s)
     profile = Path("config/profile.md").read_text() if Path("config/profile.md").exists() else ""
-    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich)
+    auto_ok = 0
+    if s.auto_send_min_score > 0:
+        handled = store.count_status(AppStatus.SENT, AppStatus.APPLIED)
+        if handled >= s.auto_send_after_manual:
+            auto_ok = max(0, s.auto_send_max_per_day - store.count_today("auto_approved"))
+        else:
+            typer.echo(f"auto-send locked: {handled}/{s.auto_send_after_manual} human-handled applications so far")
+    new = run(s, sources, llm, MockMail(), store.seen_keys(), profile, enrich, auto_ok)
     for a in new:
         store.save(a)
         store.log(a.job.dedup_key, "llm_call", f"score={a.score.value}")
         store.log(a.job.dedup_key, a.status.value, a.job.url)
+        if a.auto_approved:
+            store.log(a.job.dedup_key, "auto_approved", f"score={a.score.value}")
     typer.echo(f"dry_run={s.dry_run} scored={len(new)} pending_approval={sum(a.status == AppStatus.PENDING_APPROVAL for a in new)}")
 
 
@@ -120,6 +129,24 @@ def test_mail() -> None:
     GmailSMTP(s.gmail_address, s.gmail_app_password).send(
         s.gmail_address, "internship-agent : test d'envoi", "Test SMTP reussi. Aucun employeur n'a ete contacte.", [])
     typer.echo(f"test email sent to {s.gmail_address}")
+
+
+@app.command()
+def digest() -> None:
+    """Email yourself the best pending offers (once per day, only to your own address)."""
+    from agent.providers.smtp import GmailSMTP
+    s = get_settings()
+    st = _store(s)
+    pend = st.pending()[:10]
+    if not pend or st.count_today("digest_sent"):
+        typer.echo("no digest to send")
+        return
+    lines = [f"{a.score.value:3d}  {a.job.company} - {a.job.title}\n     {a.job.url}" for a in pend]
+    body = (f"{len(st.pending())} candidature(s) a valider. Les meilleures :\n\n" + "\n".join(lines)
+            + f"\n\nTableau de bord : {s.dashboard_url}\n")
+    GmailSMTP(s.gmail_address, s.gmail_app_password).send(s.gmail_address, "internship-agent : offres a valider", body, [])
+    st.log("-", "digest_sent", str(len(pend)))
+    typer.echo(f"digest sent to {s.gmail_address}")
 
 
 if __name__ == "__main__":

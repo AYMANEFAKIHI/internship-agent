@@ -50,6 +50,7 @@ class Application(BaseModel):
     status: AppStatus = AppStatus.DISCOVERED
     score: Score | None = None
     draft: str = ""
+    auto_approved: bool = False
 
     def move(self, new: AppStatus) -> None:
         if new not in TRANSITIONS.get(self.status, set()):

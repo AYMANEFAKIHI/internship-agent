@@ -8,6 +8,12 @@ class Settings(BaseSettings):
     max_scored_per_run: int = 30
     min_score: int = 60
     max_applications_per_day: int = 10
+    # Auto-send is OFF unless auto_send_min_score > 0. It only approves offers that have a contact email,
+    # at most auto_send_max_per_day per day, and only after auto_send_after_manual human-handled applications.
+    auto_send_min_score: int = 0
+    auto_send_max_per_day: int = 3
+    auto_send_after_manual: int = 20
+    dashboard_url: str = "https://internship-agent-dashboard.vercel.app"
     llm_provider: str = "mock"
     gemini_api_key: str = ""
     groq_api_key: str = ""

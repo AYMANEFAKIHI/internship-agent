@@ -9,7 +9,9 @@ SYSTEM = "Rate 0-100 how well this internship fits the candidate profile. Reply 
 
 
 def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
-        mail: MailProvider, seen: set[str], profile: str = "", enricher=None) -> list[Application]:
+        mail: MailProvider, seen: set[str], profile: str = "", enricher=None,
+        auto_ok: int = 0) -> list[Application]:
+    """auto_ok = how many auto-approvals are still allowed in this run (0 = none)."""
     apps: list[Application] = []
     budget = settings.max_scored_per_run
     for src in sources:
@@ -35,6 +37,11 @@ def run(settings: Settings, sources: list[JobSource], llm: LLMProvider,
                 continue
             app.draft = draft_letter(llm, profile, job)
             app.move(AppStatus.DRAFTED)
-            app.move(AppStatus.PENDING_APPROVAL)  # never auto-sent in the MVP
+            app.move(AppStatus.PENDING_APPROVAL)
+            if (auto_ok > 0 and settings.auto_send_min_score > 0 and job.contact_email
+                    and app.score.value >= settings.auto_send_min_score):
+                app.move(AppStatus.APPROVED)  # explicit opt-in policy; sending still honors DRY_RUN and caps
+                app.auto_approved = True
+                auto_ok -= 1
             apps.append(app)
     return apps
