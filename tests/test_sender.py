@@ -38,3 +38,13 @@ def test_dry_run_and_cap(tmp_path):
     assert mail.calls == 1 and all(st.get(f"s:{i}").status == AppStatus.APPROVED for i in range(3))
     out = send_approved(st, Settings(dry_run=False, max_applications_per_day=2), mail)
     assert sum(l.startswith("sent") for l in out) == 2 and "cap" in out[-1]
+
+
+def test_cv_attached_by_language(tmp_path):
+    from agent.sender import cv_for
+    fr, en = tmp_path / "fr.pdf", tmp_path / "en.pdf"
+    fr.write_bytes(b"x"); en.write_bytes(b"x")
+    s = Settings(cv_fr_path=str(fr), cv_en_path=str(en))
+    mk_job = lambda src: Job(source=src, external_id="1", title="t", company="c", url="u")
+    assert cv_for(mk_job("contacts"), s) == [str(fr)] and cv_for(mk_job("lever:x"), s) == [str(en)]
+    assert cv_for(mk_job("contacts"), Settings(cv_fr_path="/nope")) == []

@@ -1,6 +1,15 @@
+from pathlib import Path
+
 from agent.config import Settings
 from agent.models import AppStatus
 from agent.store import Store
+
+
+def cv_for(job, settings: Settings) -> list[str]:
+    """French CV for Moroccan/French-language sources, English CV otherwise; none if the file is missing."""
+    french = job.source in {"contacts", "rekrute", "emploi.ma"}
+    path = settings.cv_fr_path if french else settings.cv_en_path
+    return [path] if Path(path).is_file() else []
 
 
 def send_approved(store: Store, settings: Settings, mail) -> list[str]:
@@ -21,7 +30,7 @@ def send_approved(store: Store, settings: Settings, mail) -> list[str]:
             out.append(f"[dry-run] would send to {a.job.contact_email}: {a.job.title}")
             continue
         try:
-            mail.send(a.job.contact_email, f"Candidature - {a.job.title}", a.draft, [])
+            mail.send(a.job.contact_email, f"Candidature - {a.job.title}", a.draft, cv_for(a.job, settings))
         except Exception as e:  # noqa: BLE001
             a.move(AppStatus.FAILED)
             store.save(a)

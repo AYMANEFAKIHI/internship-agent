@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     auto_send_max_per_day: int = 3
     auto_send_after_manual: int = 20
     dashboard_url: str = "https://internship-agent-dashboard.vercel.app"
+    cv_fr_path: str = "data/cv/cv_fr.pdf"
+    cv_en_path: str = "data/cv/cv_en.pdf"
     llm_provider: str = "mock"
     gemini_api_key: str = ""
     groq_api_key: str = ""

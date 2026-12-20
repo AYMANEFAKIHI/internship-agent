@@ -32,7 +32,7 @@ def write_docx(text: str, path: str | Path) -> Path:
 
 SPONTANEOUS = ("Write a short spontaneous internship application email in French (110-150 words), polite and specific. "
                "Use ONLY facts from the candidate profile. Say nothing about the company except its name and city; never "
-               "invent what it does. Mention availability for a 2027 internship called 'stage PFA' (never write PFE) and that the CV is available on request. "
+               "invent what it does. Mention availability for a 2027 internship called 'stage PFA' (never write PFE) and that the CV is attached to the email. "
                "Start directly with the greeting; no subject line.")
 
 
