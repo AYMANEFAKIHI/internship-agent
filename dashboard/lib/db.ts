@@ -19,3 +19,14 @@ export type Row = {
   dedup_key: string; title: string; company: string; location: string | null; url: string;
   status: string; score: number | null; draft: string | null; contact_email: string | null;
 };
+
+export type Row2 = Row & {
+  eligibility?: string | null; score_detail?: string | null; pfa_class?: string | null; doc_check?: string | null;
+  conversation_status?: string | null; followup_at?: Date | null; source?: string; description?: string | null;
+};
+
+// New columns/tables come from `agent migrate`; until then pages show a hint instead of crashing.
+export async function safe<T>(q: () => Promise<T>, fallback: T): Promise<{ data: T; migrated: boolean }> {
+  try { return { data: await q(), migrated: true }; } catch { return { data: fallback, migrated: false }; }
+}
+
