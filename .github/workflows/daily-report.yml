@@ -1,0 +1,45 @@
+name: daily-report
+# Independent of the discovery workflow on purpose: the report must still go out when discovery failed (and say so).
+# GitHub cron is UTC-only and Morocco's UTC offset changes (Ramadan), so two triggers bracket 20:00 Africa/Casablanca
+# for either offset (19:00 UTC when local = UTC+1, 20:00 UTC when local = UTC+0). The command itself checks the local
+# clock (--after 20:00) and the delivery table makes the second trigger a no-op ("duplicate"), so exactly one mail goes out.
+on:
+  schedule:
+    - cron: "5 19 * * *"
+    - cron: "5 20 * * *"
+  workflow_dispatch:
+    inputs:
+      date: {description: "Report day YYYY-MM-DD (Africa/Casablanca). Empty = today", required: false}
+      force: {description: "Resend even if already sent / needs_review (human decision)", type: boolean, default: false}
+permissions:
+  contents: read
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e .
+      - run: agent migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: send the daily report (exit code 1 = delivery failed, visible as a red job)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REPORT_RECIPIENT: ${{ secrets.REPORT_RECIPIENT }}
+          DRY_RUN: "true"
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          ARGS=""
+          if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; else ARGS="$ARGS --after 20:00"; fi
+          if [ "$INPUT_FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
+          agent report send $ARGS | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" -eq 0

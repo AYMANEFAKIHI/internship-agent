@@ -30,3 +30,13 @@ export async function safe<T>(q: () => Promise<T>, fallback: T): Promise<{ data:
   try { return { data: await q(), migrated: true }; } catch { return { data: fallback, migrated: false }; }
 }
 
+
+// Error text shown in the UI: never URLs, addresses, tokens or long strings (older rows may predate server-side scrubbing).
+export function redact(t: string | null | undefined, max = 140): string {
+  return (t ?? "")
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/(password|passwd|pwd|token|secret|api[_-]?key|authorization)\s*[=:]\s*\S+/gi, "$1=<redacted>")
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, "<redacted>")
+    .replace(/\s+/g, " ").trim().slice(0, max);
+}

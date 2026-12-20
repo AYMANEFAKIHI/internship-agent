@@ -329,13 +329,97 @@ def followup_done(key: str) -> None:
     typer.echo("recorded")
 
 
-@app.command()
-def report() -> None:
-    """Daily summary: pending approvals, sent today, LLM calls (all free tiers = 0 USD)."""
+report_app = typer.Typer(help="Daily activity report (read-only information e-mailed to your own Gmail).",
+                         invoke_without_command=True)
+app.add_typer(report_app, name="report")
+
+
+@report_app.callback()
+def report_summary(ctx: typer.Context) -> None:
+    """Without a subcommand: the one-line daily summary (pending approvals, sent today, LLM calls)."""
+    if ctx.invoked_subcommand:
+        return
     s = get_settings()
     st = _store(s)
     typer.echo(f"pending={len(st.pending())} sent_today={st.count_today('sent')} "
                f"llm_calls_today={st.count_today('llm_call')} cost_usd=0.00 (free tiers)")
+
+
+def _day(date_s: str | None):
+    from datetime import date as _d
+
+    from agent.report import local_today
+    return _d.fromisoformat(date_s) if date_s else local_today()
+
+
+def _report_store(s):
+    # report commands never create or alter the schema implicitly: a missing table is a clear error, not a silent migration
+    st = Store(s.database_url or "sqlite:///agent.db", auto_migrate=False)
+    if 4 not in (st._versions() or set()):
+        typer.echo("REFUSED: report tables are missing. Run `agent migrate` first.", err=True)
+        raise typer.Exit(1)
+    return st
+
+
+@report_app.command("daily")
+def report_daily(date: str = typer.Option(None, help="YYYY-MM-DD (Africa/Casablanca day); default today")) -> None:
+    """Generate the report and print it as text. Sends nothing, writes nothing."""
+    from agent.report import collect, render_text
+    s = get_settings()
+    typer.echo(render_text(collect(_report_store(s), _day(date), None, s.min_score)))
+
+
+@report_app.command("preview")
+def report_preview(date: str = typer.Option(None), out: str = typer.Option("data/report_preview", help="path prefix for .html/.txt")) -> None:
+    """Write the HTML and plain-text versions to files for inspection. Sends nothing."""
+    from pathlib import Path
+
+    from agent.report import collect, render_html, render_text
+    s = get_settings()
+    r = collect(_report_store(s), _day(date), None, s.min_score)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out + ".html").write_text(render_html(r), encoding="utf-8")
+    Path(out + ".txt").write_text(render_text(r), encoding="utf-8")
+    typer.echo(f"wrote {out}.html and {out}.txt (status={r['status']['value']}, partial={r['partial']})")
+
+
+@report_app.command("send")
+def report_send(date: str = typer.Option(None), after: str = typer.Option(None, help="HH:MM Casablanca: skip before this local time"),
+                force: bool = typer.Option(False, help="resend even if sent / needs_review (human decision)")) -> None:
+    """E-mail the report to your own Gmail, at most once per day (duplicate-protected, bounded retries)."""
+    from agent.providers.smtp import GmailSMTP
+    from agent.report import deliver, local_now, make_sent_verifier, mask
+    s = get_settings()
+    to = (s.report_recipient or s.gmail_address).strip()
+    if not to or not s.gmail_address or not s.gmail_app_password:
+        typer.echo("REFUSED: GMAIL_ADDRESS / GMAIL_APP_PASSWORD not configured.", err=True)
+        raise typer.Exit(1)
+    if to.lower() != s.gmail_address.strip().lower():
+        typer.echo("REFUSED: the report may only be sent to the configured Gmail account.", err=True)
+        raise typer.Exit(1)
+    ln = local_now()
+    if after:
+        hh, mm = (int(x) for x in after.split(":"))
+        if (ln.hour, ln.minute) < (hh, mm):
+            typer.echo(f"skipped: local time {ln:%H:%M} is before {after} ({'Africa/Casablanca'})")
+            return
+    st = _report_store(s)
+    out = deliver(st, GmailSMTP(s.gmail_address, s.gmail_app_password), to, _day(date), force=force,
+                  verify_sent=make_sent_verifier(s.gmail_address, s.gmail_app_password))
+    typer.echo(f"report {out.code} to {mask(to)} (attempts={out.attempts}) {out.detail}".strip())
+    if not out.ok:
+        raise typer.Exit(1)   # visible as a failed GitHub Actions job
+
+
+@report_app.command("history")
+def report_history(limit: int = 15) -> None:
+    """Delivery history of the daily reports."""
+    from agent.report import history
+    s = get_settings()
+    for r in history(_report_store(s), limit):
+        typer.echo(f"{r['report_date']} {r['status']:<12} day={r['day_status']:<8} partial={r['partial']} found={r['discovered']} "
+                   f"relevant={r['relevant']} awaiting={r['awaiting']} recruiter={r['recruiter_msgs']} errors={r['errors']} "
+                   f"tries={r['attempts']} sent={r['sent_at'] or '-'}")
 
 
 @app.command()

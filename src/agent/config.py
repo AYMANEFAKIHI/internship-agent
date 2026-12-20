@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     gmail_address: str = ""
     gmail_app_password: str = ""
+    report_recipient: str = ""   # env REPORT_RECIPIENT; empty = the configured Gmail account. Must equal it (own mailbox only).
 
 
 def get_settings() -> Settings:

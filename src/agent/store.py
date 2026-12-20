@@ -32,6 +32,7 @@ MIGRATIONS = [
      ["CREATE INDEX IF NOT EXISTS ix_events_key_event ON events (dedup_key, event, ts)",
       "CREATE INDEX IF NOT EXISTS ix_apps_status ON applications (status)"]),
     (3, "emails table (recruitment intelligence)", [], []),  # table itself is declared in agent.recruitment
+    (4, "report_deliveries table (daily report state)", [], []),  # declared in agent.report
 ]
 import threading as _threading
 _LOCAL_MIGRATION_LOCK = _threading.Lock()
@@ -80,6 +81,7 @@ class Store:
         (one waits, then sees the work done and applies nothing). Supabase's Session pooler (port 5432) keeps
         session state, so the lock holds; the transaction pooler (6543) would not."""
         import agent.recruitment  # noqa: F401  (registers the emails table on md)
+        import agent.report  # noqa: F401  (registers report_deliveries)
         wanted = {m[0] for m in MIGRATIONS}
         have = self._versions()
         if have is not None and wanted <= have:
