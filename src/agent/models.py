@@ -10,6 +10,7 @@ class AppStatus(StrEnum):
     PENDING_APPROVAL = "pending_approval"
     APPROVED = "approved"
     SENT = "sent"
+    APPLIED = "applied"  # applied by hand on the employer portal
     FAILED = "failed"
 
 
@@ -19,7 +20,7 @@ TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
     AppStatus.SCORED: {AppStatus.DRAFTED, AppStatus.REJECTED},
     AppStatus.DRAFTED: {AppStatus.PENDING_APPROVAL},
     AppStatus.PENDING_APPROVAL: {AppStatus.APPROVED, AppStatus.REJECTED},
-    AppStatus.APPROVED: {AppStatus.SENT, AppStatus.FAILED},
+    AppStatus.APPROVED: {AppStatus.SENT, AppStatus.FAILED, AppStatus.APPLIED},
     AppStatus.FAILED: {AppStatus.APPROVED},
 }
 
