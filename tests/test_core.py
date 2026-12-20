@@ -35,3 +35,10 @@ def test_normalize_url_handles_at_in_password():
     u = normalize_url("postgresql://postgres:p@ss:w/rd@db.example.co:5432/postgres")
     assert u == "postgresql+psycopg://postgres:p%40ss%3Aw%2Frd@db.example.co:5432/postgres"
     assert normalize_url("sqlite:///x.db") == "sqlite:///x.db"
+
+
+def test_proofread_keeps_original_on_bad_reply():
+    from agent.drafting import proofread
+    class Short(MockLLM):
+        def complete(self, s, p): return "x"
+    assert proofread(Short(), "a long original email text here") == "a long original email text here"

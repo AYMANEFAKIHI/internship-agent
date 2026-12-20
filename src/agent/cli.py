@@ -124,6 +124,22 @@ def import_contacts(file: str = "data/contacts.csv", limit: int = 30) -> None:
 
 
 @app.command()
+def redraft() -> None:
+    """Regenerate the letters of pending applications (e.g. after improving the prompts)."""
+    from agent.drafting import draft_letter, draft_spontaneous
+    s = get_settings()
+    _, llm = build(s)
+    st = _store(s)
+    profile = Path("config/profile.md").read_text()
+    n = 0
+    for a in st.pending():
+        a.draft = (draft_spontaneous if a.job.source == "contacts" else draft_letter)(llm, profile, a.job)
+        st.save(a)
+        n += 1
+    typer.echo(f"redrafted {n}")
+
+
+@app.command()
 def approve(key: str) -> None:
     """Approve a pending application by its key (source:external_id)."""
     st = _store(get_settings())
