@@ -1,6 +1,8 @@
 name: daily
 on:
-  schedule: [{cron: "0 7 * * *"}]
+  # GitHub drops or delays scheduled runs on the hour (the 07:00 cron never fired). Off-peak minutes + two slots:
+  # discovery is idempotent (dedup on source id and content key), so a second run only adds what is new.
+  schedule: [{cron: "17 6 * * *"}, {cron: "43 13 * * *"}]
   workflow_dispatch:
 permissions:
   contents: read

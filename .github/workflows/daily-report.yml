@@ -5,8 +5,8 @@ name: daily-report
 # clock (--after 20:00) and the delivery table makes the second trigger a no-op ("duplicate"), so exactly one mail goes out.
 on:
   schedule:
-    - cron: "5 19 * * *"
-    - cron: "5 20 * * *"
+    - cron: "11 19 * * *"
+    - cron: "37 20 * * *"
   workflow_dispatch:
     inputs:
       date: {description: "Report day YYYY-MM-DD (Africa/Casablanca). Empty = today", required: false}
