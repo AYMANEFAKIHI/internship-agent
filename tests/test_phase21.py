@@ -125,3 +125,18 @@ def test_concurrent_migrators_sqlite(tmp_path):
     ts = [threading.Thread(target=go) for _ in range(4)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert not errs, errs
+
+
+# --- LLM fallback error clarity ----------------------------------------------------------------
+def test_fallback_reports_status_per_provider_without_leaking():
+    import httpx
+    from agent.providers.llm import FallbackLLM, GeminiLLM, GroqLLM
+
+    def handler(request):
+        return httpx.Response(429 if "googleapis" in str(request.url) else 401, json={"error": "secret-body"})
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    llm = FallbackLLM(GeminiLLM("KEY123", client=c), GroqLLM("KEY456", client=c))
+    with pytest.raises(RuntimeError) as e:
+        llm.complete("s", "p")
+    m = str(e.value)
+    assert "gemini=HTTP 429" in m and "groq=HTTP 401" in m and "KEY" not in m and "secret-body" not in m

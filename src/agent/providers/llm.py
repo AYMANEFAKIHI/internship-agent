@@ -29,18 +29,26 @@ class GroqLLM:
         return r.json()["choices"][0]["message"]["content"]
 
 
+def _why(e: Exception) -> str:
+    """Safe, short reason: HTTP status or exception class. Never the URL (it can carry a key) nor the response body."""
+    resp = getattr(e, "response", None)
+    return f"HTTP {resp.status_code}" if resp is not None else type(e).__name__
+
+
 class FallbackLLM:
-    """Try providers in order (free tiers rate-limit with 429)."""
+    """Try providers in order (free tiers rate-limit with 429). On failure the error says which provider failed and why
+    (status code only), so quota (429) can be told apart from a bad key (400/401/403) or an outage (5xx)."""
     def __init__(self, *providers):
         self.providers = providers
+
     def complete(self, system, prompt):
-        err = None
+        why = []
         for p in self.providers:
             try:
                 return p.complete(system, prompt)
             except Exception as e:  # noqa: BLE001
-                err = e
-        raise RuntimeError(f"all LLM providers failed: {type(err).__name__}")
+                why.append(f"{type(p).__name__.replace('LLM', '').lower()}={_why(e)}")
+        raise RuntimeError("all LLM providers failed: " + ", ".join(why))
 
 
 def parse_score(text: str) -> int:
