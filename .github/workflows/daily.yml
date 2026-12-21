@@ -32,21 +32,26 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      - run: agent health-check
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: agent mail-sync
+        if: always()
         continue-on-error: true  # read-only Gmail analysis must never hide the discovery result
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       - run: agent digest
+        if: always()
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       - run: agent report >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # last on purpose: a degraded/failed run turns the job red, but never prevents mail sync, digest or the summary
+      - run: agent health-check
+        if: always()
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
   test:
